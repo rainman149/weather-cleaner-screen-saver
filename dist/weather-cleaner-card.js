@@ -694,12 +694,12 @@ class WeatherCleanerSetup extends HTMLElement{
       this._sync.call(this,this._say(Saver.setOwn(own)?'Saved for this device.':'This browser is not letting the setting be saved.'));
     }else{
       this._config=Object.assign({},this._config,patch);for(const k of Object.keys(patch))if(patch[k]===undefined)delete this._config[k];
-      Object.assign(this._patch,patch);this._say('Saving…');clearTimeout(this._wait);this._wait=setTimeout(()=>this._save(),900);this._sync();
+      Object.assign(this._patch,patch);this._page=location.pathname.split('/')[1];this._say('Saving…');clearTimeout(this._wait);this._wait=setTimeout(()=>this._save(),900);this._sync();
     }
     Saver.config=null;if(visit&&this._live._scene)this._live._scene.send();
   }
   async _save(){
-    const patch=this._patch,page=location.pathname.split('/')[1];this._patch={};
+    const patch=this._patch,page=this._page;this._patch={};
     try{await(this._saving=(this._saving||Promise.resolve()).catch(()=>{}).then(()=>saveSetup(this._hass,page==='lovelace'?null:page,patch)));this._say('Saved for all devices.')}
     catch(e){this._patch=Object.assign(patch,this._patch);this._say(`Home Assistant did not save that: ${e&&e.message||'unknown reason'}`)}
   }
