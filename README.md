@@ -23,6 +23,8 @@ Leave a tablet alone for a few minutes and it fades in over whatever dashboard i
 It is one JavaScript file with no other cards or libraries needed, and it makes no network requests of its own.
 
 > **A hobby project.** It is shared as it is, in the hope that others enjoy it. Reports and ideas are welcome, but fixes come when there is time for them.
+>
+> **Made with AI.** The idea and the testing at home are mine. The code and these instructions were written with Claude, an AI assistant.
 
 ## Install
 
