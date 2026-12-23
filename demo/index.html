@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Weather Cleaner Card demo</title>
+<style>body{margin:0;background:#1c1b22;color:#fff;font:16px system-ui,sans-serif}#stage{height:75vh}form{display:flex;flex-wrap:wrap;gap:12px;padding:16px}label{display:grid;gap:4px}select,input{font:inherit;padding:8px}</style></head>
+<body>
+<div id="stage"></div>
+<form id="f">
+  <label>Condition<select name="state"></select></label>
+  <label>Wind (mph)<input name="wind" type="number" value="6" min="0" max="90"></label>
+  <label>Sun height<select name="sun"><option value="30">Day</option><option value="3">Dusk</option><option value="-20">Night</option></select></label>
+  <label>Demo<select name="demo"><option>off</option><option>cycle</option><option>rain</option><option>pour</option><option>snow</option><option>sleet</option><option>wind</option></select></label>
+  <label>Cards<select name="cards"><option value="">None</option><option value="3">Three</option></select></label>
+</form>
+<script src="../dist/weather-cleaner-card.js"></script>
+<script>
+/* A tiny stand-in for Home Assistant, so the card can be worked on without one. */
+if(!customElements.get('ha-card'))customElements.define('ha-card',class extends HTMLElement{});
+window.loadCardHelpers=async()=>({createCardElement:c=>{const d=document.createElement('div');d.textContent=c.name;d.style.cssText='background:rgba(10,20,45,.4);border-radius:14px;padding:18px';return d}});
+const f=document.getElementById('f'),q=new URLSearchParams(location.search);
+f.state.innerHTML=['cloudy','rainy','pouring','lightning-rainy','hail','snowy','snowy-rainy','windy','partlycloudy','sunny','clear-night','fog'].map(s=>`<option>${s}</option>`).join('');
+for(const[k,v]of q)if(f[k])f[k].value=v;
+const card=document.createElement('weather-cleaner-card');
+const config=()=>({entity:'weather.demo',height:'100%',demo:f.demo.value,visit_min:Number(q.get('visit'))||.3,visit_max:Number(q.get('visit'))||.5,cards:f.cards.value?[{name:'First card'},{name:'Second card'},{name:'Third card'}]:[]});
+const hass=()=>({locale:{language:'en-GB',time_format:'24'},formatEntityState:s=>s.state,states:{'weather.demo':{state:f.state.value,attributes:{temperature:4.2,wind_speed:Number(f.wind.value),wind_speed_unit:'mph'}},'sun.sun':{state:'x',attributes:{elevation:Number(f.sun.value),rising:false}}}});
+card.setConfig(config());document.getElementById('stage').appendChild(card);card.hass=hass();
+f.oninput=e=>{if(e.target===f.demo||e.target===f.cards)card.setConfig(config());card.hass=hass()};
+</script>
+</body></html>

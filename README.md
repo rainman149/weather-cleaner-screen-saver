@@ -1,2 +1,90 @@
-# weather-cleaner-card
-Home Assistant card with live rain, snow and wind, and a little person who cleans it all up
+# Weather Cleaner Card
+
+A Home Assistant card that turns your weather into a live scene, with a little person who comes along and tidies it up.
+
+![Heavy rain at night being wiped away](images/rain.png)
+
+| Snow | Wind |
+| --- | --- |
+| ![Shovelling snow](images/snow.png) | ![Blowing leaves away](images/wind.png) |
+
+- **Rain** runs down misted glass until someone in a yellow raincoat squeegees it clear.
+- **Snow** builds into drifts until they get shovelled.
+- **Wind** brings leaves, and a leaf blower. Rain and wind together give you both.
+- The sky follows the sun: dawn, day, dusk and night.
+- It eases off by itself on slower tablets, and stops completely in calm weather.
+
+It is one JavaScript file with no other cards or libraries needed, and it makes no network requests of its own.
+
+> **Early version.** It is still being developed and tested.
+
+## Install
+
+### HACS
+
+1. In HACS, open the three-dot menu and choose **Custom repositories**.
+2. Add this repository's address with the type **Dashboard**.
+3. Install **Weather Cleaner Card** and reload your browser.
+
+### By hand
+
+1. Copy `dist/weather-cleaner-card.js` into `config/www/`.
+2. In **Settings > Dashboards > three-dot menu > Resources**, add `/local/weather-cleaner-card.js` as a **JavaScript module**.
+3. Reload your browser.
+
+## Use
+
+Add a card, search for **Weather Cleaner Card** and pick your weather entity. In YAML:
+
+```yaml
+type: custom:weather-cleaner-card
+entity: weather.home
+```
+
+For a full-screen wall tablet, use a **Panel** view and set the height:
+
+```yaml
+type: custom:weather-cleaner-card
+entity: weather.home
+height: 100vh
+cards:
+  - type: tile
+    entity: person.someone
+  - type: tile
+    entity: sensor.living_room_temperature
+```
+
+`100vh` suits kiosk mode, where the Home Assistant header is hidden. With the header showing, use `calc(100vh - 56px)`.
+
+## Settings
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `entity` | required | Your weather entity |
+| `height` | fills its space | Any CSS height, such as `100vh` or `400px` |
+| `cards` | none | Cards to show in a row along the bottom (YAML only) |
+| `show_clock` | `true` | Show the time |
+| `show_date` | `true` | Show the date |
+| `show_weather` | `true` | Show the temperature and condition |
+| `cleaner` | `true` | Show the little person |
+| `visit_min` | `5` | Shortest time between visits, in minutes |
+| `visit_max` | `10` | Longest time between visits, in minutes |
+| `intensity` | `1` | Amount of weather, from `0.3` to `2` |
+| `wind_threshold` | 20 mph | Wind speed that brings leaves, in your weather entity's own unit |
+| `sun_entity` | `sun.sun` | Used for the time of day |
+| `demo` | `off` | Show a scene whatever the weather: `cycle`, `rain`, `pour`, `snow`, `sleet` or `wind` |
+| `show_fps` | `false` | Show the measured speed, for testing a device |
+
+The first visit comes sooner than the rest, between half of `visit_min` and `visit_min`.
+
+## Good to know
+
+- The scene follows what your weather entity says. Most are forecasts that update about once an hour, so it can be raining on screen and dry outside.
+- If your device asks for reduced motion, the card shows a still scene.
+
+## Developing
+
+There is no build step. `dist/weather-cleaner-card.js` is the source.
+
+- Open `demo/index.html` in a browser to try every kind of weather without Home Assistant.
+- Run `python tests/smoke.py` to check them all. The top of that file says what to install.

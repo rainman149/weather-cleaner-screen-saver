@@ -1,0 +1,391 @@
+/* Weather Cleaner Card for Home Assistant
+   Live rain, snow and wind over a sky that follows the sun, and a little person who tidies it all up.
+   Plain JavaScript with no build step: this file is both the source and what Home Assistant loads. */
+(() => {
+const VERSION='0.1.0';
+if(!CanvasRenderingContext2D.prototype.roundRect)CanvasRenderingContext2D.prototype.roundRect=function(x,y,w,h,r){r=Math.min(r,w/2,h/2);this.moveTo(x+r,y);this.arcTo(x+w,y,x+w,y+h,r);this.arcTo(x+w,y+h,x,y+h,r);this.arcTo(x,y+h,x,y,r);this.arcTo(x,y,x+w,y,r);this.closePath()};
+const H=800,F=790,TAU=Math.PI*2,rnd=(a,b)=>a+Math.random()*(b-a),lerp=(a,b,t)=>a+(b-a)*Math.min(1,t),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+/* Home Assistant weather conditions that bring a scene. Windy ones are handled in set(). */
+const SCENES={rainy:'rain',hail:'rain',lightning:'rain',pouring:'pour','lightning-rainy':'pour',snowy:'snow','snowy-rainy':'sleet'};
+/* Quality steps as [sharpness, amount]; the scene drops a step when frames arrive too slowly. */
+const LEVELS=[[1,1],[.8,.75],[.62,.55],[.5,.4]];
+const CYCLE=['rain','snow','wind','pour','sleet'];
+
+/* ---------- sprites ---------- */
+const cv=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
+const dropS=cv(64,64);{const g=dropS.getContext('2d');let r=g.createRadialGradient(32,38,4,32,32,30);r.addColorStop(0,'rgba(255,255,255,.12)');r.addColorStop(.65,'rgba(190,215,240,.22)');r.addColorStop(.88,'rgba(25,45,75,.42)');r.addColorStop(1,'rgba(25,45,75,0)');g.fillStyle=r;g.beginPath();g.arc(32,32,30,0,TAU);g.fill();g.strokeStyle='rgba(255,255,255,.6)';g.lineWidth=4;g.lineCap='round';g.beginPath();g.arc(32,32,21,.5,2.4);g.stroke();g.fillStyle='rgba(255,255,255,.95)';g.beginPath();g.ellipse(23,20,6,4,-.6,0,TAU);g.fill()}
+const leafS=['#d9541e','#e8932a','#b8321f','#f0b93a','#8a5a2b'].map((c,i)=>{const s=cv(64,64),g=s.getContext('2d');g.translate(32,32);g.fillStyle=c;g.beginPath();
+  if(i%2){for(let k=0;k<10;k++){const a=k/10*TAU-Math.PI/2,r=k%2?13:27;g.lineTo(Math.cos(a)*r,Math.sin(a)*r)}g.closePath();g.lineJoin='round';g.lineWidth=5;g.strokeStyle=c;g.stroke()}
+  else{g.moveTo(0,-28);g.bezierCurveTo(22,-14,18,16,0,26);g.bezierCurveTo(-18,16,-22,-14,0,-28)}
+  g.fill();g.strokeStyle='rgba(60,25,0,.45)';g.lineWidth=2.2;g.beginPath();g.moveTo(0,-18);g.lineTo(0,31);g.moveTo(0,2);g.lineTo(9,-7);g.moveTo(0,2);g.lineTo(-9,-7);g.moveTo(0,13);g.lineTo(9,5);g.moveTo(0,13);g.lineTo(-9,5);g.stroke();return s});
+
+const flakeS=cv(16,16);{const g=flakeS.getContext('2d');g.fillStyle='#fff';g.beginPath();g.arc(8,8,7.5,0,TAU);g.fill()}
+/* The cleaner's outfits, one per job. */
+const KIT={
+  wet:{coat:'#ffc61a',dark:'#dd9d00',leg:'#34507e',boot:'#d8352a',hand:'#f3b98d'},
+  snow:{coat:'#d63d3d',dark:'#a92a30',leg:'#33415c',boot:'#5b3a26',hand:'#2fa3a0'},
+  wind:{coat:'#2c8f94',dark:'#1d6d73',leg:'#3f5f95',boot:'#7a4a28',hand:'#f3b98d'}};
+
+/* One running scene. Options:
+     cleaner   show the little person (true)
+     visits    [min, max] minutes between visits ([5, 10])
+     intensity amount of weather, 0.3 to 2 (1)
+     wind      wind speed that brings leaves, in the weather entity's own unit (20 mph)
+     demo      false, 'cycle', or a fixed 'rain' | 'pour' | 'snow' | 'sleet' | 'wind'
+     fps       show the measured speed (false) */
+function create(options){
+const o=Object.assign({cleaner:true,visits:[5,10],intensity:1,wind:null,demo:false,fps:false},options),DEMO=!!o.demo;
+const later=()=>DEMO?14:rnd(o.visits[0],o.visits[1])*60;
+const still=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches);
+let W=1280,scene='none',gust=false,mph=0,T=0,since=0,calm=0,next=DEMO?6:rnd(o.visits[0]/2,o.visits[0])*60,turn=0,level=0,host=null,raf=0,last=0,slow=0,fps=0,demoI=-1,demoT=99,seen=true;
+const back=cv(8,8),front=cv(8,8),B=back.getContext('2d'),C=front.getContext('2d'),mist=cv(320,200),M=mist.getContext('2d');
+back.style.cssText=front.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+const wet=()=>scene==='rain'||scene==='pour',sleet=()=>scene==='sleet',snowy=()=>scene==='snow'||sleet(),windy=()=>gust&&!snowy(),amount=()=>LEVELS[level][1]*o.intensity;
+
+/* ---------- weather state ---------- */
+let streaks=[],drops=[],flakes=[],snowH=[],snowT=[],air=[],ground=[],bits=[],puffs=[],N=129;
+const DX=10;
+const newDrop=()=>({x:rnd(0,W),y:rnd(-10,H),r:Math.random()<.2?rnd(8,12):rnd(3.5,6.6),v:0,go:rnd(.2,3),l:0,w:rnd(0,9)});
+const newStreak=()=>({x:rnd(-50,W+80),y:rnd(-100,H),v:rnd(900,1300)*(scene==='pour'?1.25:1),l:rnd(30,60)});
+const newFlake=()=>({x:rnd(-60,W),y:rnd(-20,H),r:rnd(1.6,5),v:rnd(60,150),w:rnd(0,9)});
+const newLeaf=x=>({x:x??rnd(-500,-30),y:rnd(-80,560),v:rnd(150,300),f:rnd(22,70),a:rnd(0,TAU),s:rnd(-2.5,2.5),w:rnd(0,9),z:rnd(.55,1.05),k:Math.random()*5|0});
+const top=(a,n,f)=>{n=Math.round(n);while(a.length<n)a.push(f());a.length=Math.min(a.length,n)};
+function counts(){top(streaks,(scene==='pour'?140:wet()?70:sleet()?35:0)*amount(),newStreak);top(flakes,(scene==='snow'?150:sleet()?70:0)*amount(),newFlake)}
+function reset(){
+  drops=[];streaks=[];flakes=[];air=[];ground=[];bits=[];puffs=[];P.on=false;calm=0;since=0;
+  const deep=sleet()?.5:1;
+  snowT=Array.from({length:N},(_,i)=>deep*(78+26*Math.sin(i*.075+1)+12*Math.sin(i*.19)+5*Math.sin(i*.43)));snowH=snowT.map(t=>t*(DEMO?.8:.2));
+  M.globalCompositeOperation='source-over';M.clearRect(0,0,mist.width,mist.height);
+  if(wet()){M.fillStyle='#e1ebf5';M.fillRect(0,0,mist.width,mist.height);for(let i=0;i<60*amount();i++)drops.push(newDrop())}
+  if(windy()){for(let i=0;i<12;i++)air.push(newLeaf(rnd(-300,W)));for(let i=0;i<(DEMO?50:15);i++)ground.push({x:rnd(10,W-10),y:F-rnd(-4,26)*Math.random(),a:rnd(0,TAU),z:rnd(.6,1),k:Math.random()*5|0})}
+  counts();
+}
+
+/* ---------- the cleaner ---------- */
+const P={on:false,k:'',x:0,ph:0,t:0,mode:'',bx:0,by:0,py:0,a:1,lean:0,wave:0,load:0};
+function send(){if(!o.cleaner)return;const jobs=[wet()&&'wet',snowy()&&'snow',windy()&&'wind'].filter(Boolean);if(P.on||!jobs.length)return;Object.assign(P,{on:true,k:jobs[turn%jobs.length],x:-150,t:0,mode:'job',bx:0,by:300,py:300,a:.95,lean:0,wave:0,load:0})}
+function stepP(dt){
+  if(!P.on)return;P.t+=dt;let sp=0;const job=P.mode==='job';
+  if(job){
+    if(P.k==='wet'){sp=92;P.py=P.by;const c=(P.t%3.2)/3.2,e=(1-Math.cos(c*TAU))/2;P.by=lerp(30,785,e);P.bx=P.x+150;wipe()}
+    if(P.k==='snow'){const c=(P.t%1.25)/1.25;
+      if(c<.5){sp=190;P.a=lerp(P.a,.95,dt*12);P.lean=lerp(P.lean,.16,dt*8);P.load=Math.min(1,P.load+dt*2.5)}
+      else if(c<.75){P.a=lerp(P.a,-.95,dt*13);P.lean=lerp(P.lean,-.12,dt*9);if(P.load&&P.a<-.35){P.load=0;for(let i=0;i<30;i++)bits.push({x:P.x+115,y:F-210+rnd(-18,18),vx:rnd(120,520),vy:rnd(-520,-190),r:rnd(4,12),l:3})}}
+      else P.a=lerp(P.a,.95,dt*10);
+      dig()}
+    if(P.k==='wind'){sp=88;P.a=.18+.2*Math.sin(P.t*3);blow(dt)}
+    if(P.x>W-170){P.mode='wave';P.t=0}
+  }else if(P.mode==='wave'){
+    P.lean=lerp(P.lean,0,dt*6);P.wave=lerp(P.wave,1,dt*7);P.by=lerp(P.by,F-300,dt*4);P.bx=P.x+80;P.a=lerp(P.a,P.k==='snow'?1.25:.7,dt*6);
+    if(P.t>2.4)P.mode='exit';
+  }else{P.wave=lerp(P.wave,0,dt*6);sp=135;P.bx=P.x+80;if(P.k==='snow'){P.a=lerp(P.a,.95,dt*8);dig()}if(P.k==='wind')blow(dt);
+    if(P.x>W+150){P.on=false;calm=2.5;next=later();turn++}}
+  P.moving=sp>0;P.x+=sp*dt;P.ph+=sp*dt/21;
+}
+function wipe(){
+  const a=Math.min(P.py,P.by)-22,b=Math.max(P.py,P.by)+22;
+  drops=drops.filter(d=>!(Math.abs(d.x-P.bx)<122&&d.y>a&&d.y<b));
+  M.globalCompositeOperation='destination-out';M.fillStyle='#000';M.fillRect((P.bx-120)/4,a/4,60,(b-a)/4);M.globalCompositeOperation='source-over';
+  if(P.by>P.py&&Math.random()<.5)bits.push({x:P.bx+rnd(-115,115),y:P.by+10,vx:0,vy:60,r:rnd(2,4),l:.7,water:1});
+}
+function dig(){const e=P.x+105;for(let i=0;i<N;i++)if(i*DX<e)snowH[i]=Math.min(snowH[i],2+Math.sin(i)*1)}
+function blow(dt){
+  const nx=P.x+110,ny=F-85;
+  if(Math.random()<dt*26)puffs.push({x:nx,y:ny+rnd(-8,8),vx:rnd(650,950),vy:rnd(-90,60),l:.45});
+  const kick=l=>{l.b=1;l.vx=rnd(520,950);l.vy=rnd(-420,-60);l.s=rnd(-12,12);l.f=0;l.w=0};
+  ground=ground.filter(l=>{if(l.x>P.x-60&&l.x<nx+190&&Math.random()<dt*9||l.x<P.x-60){kick(l);air.push(l);return false}return true});
+  air.forEach(l=>{if(!l.b&&l.x<nx+330&&l.x>-20&&Math.random()<dt*4)kick(l)});
+}
+
+/* ---------- simulation ---------- */
+function step(dt){
+  T+=dt;calm=Math.max(0,calm-dt);if(!P.on){since+=dt;if(since>next){since=0;send()}}stepP(dt);
+  const busy=k=>calm>0||P.on&&P.k===k;
+  if(wet()||sleet())for(const s of streaks){s.y+=s.v*dt;s.x-=s.v*dt*.07;if(s.y>H+40){s.y=-70;s.x=rnd(0,W+80)}}
+  if(wet()){
+    const hv=scene==='pour',hold=busy('wet');
+    if(!hold&&drops.length<190*amount()&&Math.random()<dt*(hv?26:11)*amount())drops.push(newDrop());
+    if(!hold&&Math.random()<dt*.8){M.fillStyle='rgba(225,235,245,.03)';M.fillRect(0,0,mist.width,mist.height)}
+    M.globalCompositeOperation='destination-out';M.fillStyle='#000';
+    const add=[];
+    for(const d of drops){
+      if(d.r<7){if(!hold)d.r+=dt*(hv?.25:.1);continue}
+      d.go-=dt;if(d.go<0){d.sl=!d.sl;d.go=d.sl?rnd(.8,3):rnd(.1,.9)}
+      d.v=lerp(d.v,d.sl?45+d.r*(hv?17:11):4,dt*4);const m=d.v*dt;d.y+=m;d.w+=dt*3;d.x+=Math.sin(d.w)*m*.16;d.l+=m;
+      if(m>.15){M.beginPath();M.arc(d.x/4,d.y/4,d.r/3.4,0,TAU);M.fill()}
+      if(d.l>rnd(18,60)){d.l=0;d.r=Math.max(7.5,d.r-.1);if(drops.length+add.length<230*amount())add.push({x:d.x+rnd(-1.5,1.5),y:d.y-d.r*1.6,r:rnd(2,3.8),v:0,go:9,l:0,w:0})}
+      for(const o of drops)if(o!==d&&!o.dead&&o.r<d.r&&Math.abs(o.x-d.x)<d.r+o.r*.5&&o.y>d.y-d.r*.3&&o.y<d.y+d.r*1.5){o.dead=1;d.r=Math.min(17,d.r+o.r*.12)}
+    }
+    M.globalCompositeOperation='source-over';
+    drops=drops.filter(d=>!d.dead&&d.y<H+30).concat(add);
+  }
+  if(snowy()){
+    const hold=busy('snow'),push=mph*2.2,g=(DEMO?6:.42)/amount();
+    for(const f of flakes){f.w+=dt;f.y+=f.v*dt;f.x+=(Math.sin(f.w*1.3)*22+f.r*4+push)*dt;if(f.x>W+20)f.x=-20;
+      const i=clamp(Math.round(f.x/DX),0,N-1);
+      if(f.y>F-snowH[i]+6){if(!hold)for(let k=-5;k<=5;k++){const j=i+k;if(j>=0&&j<N)snowH[j]+=g*(1-Math.abs(k)/6)*Math.max(0,1-snowH[j]/snowT[j])}
+        f.y=-10;f.x=rnd(-60,W)}}
+    if(!hold)for(let i=1;i<N-1;i++)snowH[i]+=(snowH[i-1]+snowH[i+1]-2*snowH[i])*.04;
+  }
+  if(windy()){
+    const hold=busy('wind'),most=30*amount();
+    for(const l of air){l.w+=dt;l.a+=l.s*dt;
+      if(l.b){l.x+=l.vx*dt;l.vy+=160*dt;l.y+=l.vy*dt;if(l.y>F)l.vy=-Math.abs(l.vy)*.6;continue}
+      l.x+=(l.v+Math.sin(l.w*1.7)*90)*dt;l.y+=(l.f+Math.cos(l.w*2.1)*75)*dt;
+      if(l.y>F-6){if(ground.length<100*amount()&&!hold&&l.x>0&&l.x<W&&Math.random()<(DEMO?1:.35)){ground.push({x:l.x,y:F-rnd(-4,22)*Math.random(),a:l.a,z:l.z,k:l.k});l.x=W+99}else l.y=F-8}}
+    air=air.filter(l=>l.x<W+60);
+    if(!hold&&air.length<most&&Math.random()<dt*(DEMO?12:5))air.push(newLeaf());
+  }
+  for(const b of bits){b.l-=dt;b.vy+=(b.water?700:900)*dt;b.x+=b.vx*dt;b.y+=b.vy*dt}bits=bits.filter(b=>b.l>0&&b.y<H+20);
+  for(const p of puffs){p.l-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt}puffs=puffs.filter(p=>p.l>0);
+}
+
+/* ---------- drawing ---------- */
+const leaf=(g,l,flat)=>{g.save();g.translate(l.x,l.y);g.rotate(l.a);g.scale(l.z*.9,l.z*.9*(flat?.8:.35+.65*Math.abs(Math.cos((l.w||0)*2.3))));g.drawImage(leafS[l.k],-32,-32);g.restore()};
+function draw(){
+  B.clearRect(0,0,W,H);C.clearRect(0,0,W,H);
+  if(wet()||sleet()){B.strokeStyle='rgba(225,236,255,.5)';B.lineWidth=2;B.beginPath();for(const s of streaks){B.moveTo(s.x,s.y);B.lineTo(s.x-s.l*.07,s.y+s.l)}B.stroke()}
+  if(wet()){C.globalAlpha=.17;C.drawImage(mist,0,0,mist.width*4,mist.height*4);C.globalAlpha=1;
+    for(const d of drops){const k=1+Math.min(.7,d.v/220);C.drawImage(dropS,d.x-d.r,d.y-d.r*k*1.1,d.r*2,d.r*2*k)}}
+  if(snowy()){B.fillStyle='#fff';for(const f of flakes){B.globalAlpha=.45+f.r*.1;B.drawImage(flakeS,f.x-f.r,f.y-f.r,f.r*2,f.r*2)}B.globalAlpha=1}
+  if(windy()){B.strokeStyle='rgba(255,255,255,.35)';B.lineWidth=3;B.lineCap='round';
+    for(let i=0;i<5;i++){const x=(T*(330+i*40)+i*430)%(W+720)-350,y=130+i*125+Math.sin(T+i)*16;B.beginPath();B.moveTo(x,y);B.bezierCurveTo(x+90,y-26,x+150,y+22,x+250,y);if(i%2)B.arc(x+250,y-17,17,Math.PI/2,-Math.PI*.8,true);B.stroke()}
+    air.forEach(l=>{if(!l.b)leaf(B,l)});ground.forEach(l=>leaf(C,l,1))}
+  if(P.on)person(C);
+  if(snowy()){
+    const g=C.createLinearGradient(0,F-100,0,H);g.addColorStop(0,'#fff');g.addColorStop(1,'#c9dcf2');C.fillStyle=g;C.beginPath();C.moveTo(0,H+5);
+    for(let i=0;i<N;i++)C.lineTo(i*DX,F+6-snowH[i]);C.lineTo(W,H+5);C.fill();
+    C.strokeStyle='rgba(120,160,210,.35)';C.lineWidth=2;C.beginPath();let pen=0;for(let i=0;i<N;i++){if(snowH[i]<25){pen=0;continue}const y=F+16-snowH[i]*.62+Math.sin(i*.3)*3;pen?C.lineTo(i*DX,y):C.moveTo(i*DX,y);pen=1}C.stroke()}
+  air.forEach(l=>{if(l.b)leaf(C,l)});
+  for(const b of bits){C.fillStyle=b.water?'rgba(205,228,250,.85)':'#fff';C.beginPath();C.arc(b.x,b.y,b.r,0,TAU);C.fill()}
+  C.strokeStyle='rgba(255,255,255,.8)';C.lineWidth=4;C.lineCap='round';for(const p of puffs){C.globalAlpha=p.l*2;C.beginPath();C.moveTo(p.x,p.y);C.lineTo(p.x+46,p.y+p.vy*.05);C.stroke()}C.globalAlpha=1;
+}
+function person(g){
+  const S=1.25,w=P.k==='wet',sn=P.k==='snow',K=KIT[P.k],mv=P.moving?1:0,p=P.ph,bob=Math.abs(Math.sin(p))*4*mv+(mv?0:Math.sin(T*3)*1);
+  const line=(c,lw,...q)=>{g.strokeStyle=c;g.lineWidth=lw;g.beginPath();g.moveTo(q[0],q[1]);for(let i=2;i<q.length;i+=2)g.lineTo(q[i],q[i+1]);g.stroke()};
+  const dot=(c,x,y,r,ry)=>{g.fillStyle=c;g.beginPath();g.ellipse(x,y,r,ry||r,0,0,TAU);g.fill()};
+  const limb=(c,lw,ax,ay,bx,by,L,bend)=>{const dx=bx-ax,dy=by-ay,d=Math.max(1,Math.min(Math.hypot(dx,dy),L*2-.5)),h=Math.sqrt(L*L-d*d/4)*bend,q=Math.hypot(dx,dy)||1;line(c,lw,ax,ay,ax+dx/2-dy/q*h,ay+dy/2+dx/q*h,bx,by)};
+  g.save();g.translate(P.x,F);g.scale(S,S);g.lineCap=g.lineJoin='round';
+  dot('rgba(10,20,40,.22)',0,2,42,6);
+  const leg=(o,far)=>{const s=Math.sin(p+o)*22*mv+(mv?0:far?-9:9),up=Math.max(0,Math.cos(p+o))*11*mv;limb(far?'#26385c':K.leg,15,far?-5:5,-52-bob,s,-13-up,22,-1);
+    g.fillStyle=K.boot;g.beginPath();g.roundRect(s-10,-19-up,18,16,4);g.roundRect(s-10,-10-up,29,11,5);g.fill()};
+  leg(Math.PI,1);leg(0,0);
+  g.translate(0,-bob);g.rotate(P.lean*.8);
+  /* hand targets and tool */
+  let h1,h2,tool;
+  if(w){const bx=(P.bx-P.x)/S,by=(P.by-F)/S+bob,ax=24,ay=-78,q=Math.hypot(bx-ax,by-ay)||1,ux=(bx-ax)/q,uy=(by-ay)/q;h1=[ax-ux*3,ay-uy*3];h2=[ax+ux*20,ay+uy*20];
+    tool=()=>{g.save();line('#8b97a6',6,ax-ux*24,ay-uy*24,bx,by);line('#dfe6ee',3,ax-ux*24,ay-uy*24,bx,by);g.fillStyle='#e8eef4';g.beginPath();g.roundRect(bx-96,by-7,192,10,4);g.fill();g.fillStyle='#1d2733';g.fillRect(bx-96,by+3,192,5);dot('#d8352a',bx,by-3,9);g.restore()}}
+  else if(sn){const ax=16,ay=-84,ux=Math.cos(P.a),uy=Math.sin(P.a);h1=[ax,ay];h2=[ax+ux*36,ay+uy*36];
+    tool=()=>{line('#b07a45',6,ax,ay,ax+ux*66,ay+uy*66);line('#3d4654',7,ax-uy*8,ay+ux*8,ax+uy*8,ay-ux*8);g.save();g.translate(ax+ux*66,ay+uy*66);g.rotate(P.a);g.fillStyle='#3b82c4';g.beginPath();g.roundRect(-2,-17,32,34,6);g.fill();g.fillStyle='#2f6ca6';g.fillRect(4,-10,20,3);g.fillRect(4,7,20,3);if(P.load>.2){g.fillStyle='#fff';g.beginPath();g.ellipse(14,-8,20*P.load,15*P.load,0,0,TAU);g.fill()}g.restore()}}
+  else{const ax=30,ay=-74;h1=[ax-4,ay-13];h2=[ax+18,ay-2];
+    tool=()=>{g.save();g.translate(ax,ay);g.rotate(P.a*.6);g.strokeStyle='#2b2f36';g.lineWidth=5;g.beginPath();g.arc(-2,-8,9,Math.PI,0);g.stroke();g.fillStyle='#2b2f36';g.beginPath();g.moveTo(14,-7);g.lineTo(62,-4);g.lineTo(62,7);g.lineTo(14,9);g.fill();g.fillStyle='#ef6c1a';g.beginPath();g.roundRect(-18,-10,36,25,9);g.fill();dot('#2b2f36',-3,3,7);g.restore()}}
+  if(P.wave>.05){h1=[lerp(h1[0],-32,P.wave),lerp(h1[1],-152,P.wave)];h1[0]+=Math.sin(T*11)*9*P.wave}
+  const far=()=>{limb(K.dark,13,-9,-98,h1[0],h1[1],P.wave>.3?31:26,P.wave>.3?1:1);dot(K.hand,h1[0],h1[1],8)};
+  far();
+  /* body */
+  g.fillStyle=K.coat;g.beginPath();
+  if(w){g.moveTo(-16,-110);g.quadraticCurveTo(0,-116,17,-110);g.quadraticCurveTo(27,-70,30,-40);g.quadraticCurveTo(0,-31,-29,-40);g.quadraticCurveTo(-26,-72,-16,-110);g.fill();line(K.dark,2.5,5,-106,8,-37);[-90,-72,-54].forEach(y=>dot('#fff6d8',12,y,2.8));line(K.dark,3,-20,-62,-7,-60)}
+  else{g.roundRect(-23,-112,45,66,17);g.fill();
+    if(sn){[-94,-78,-62].forEach(y=>line(K.dark,3,-20,y,19,y));line('#ffe9c9',2.5,6,-108,6,-49)}
+    else{line('#f4e3b8',6,-20,-88,19,-88);line('#ef8f3a',6,-21,-75,20,-75);line(K.dark,6,-17,-49,16,-49)}}
+  /* head */
+  const hy=-137;
+  if(w){dot(K.dark,-3,hy,35,34);dot(K.coat,-1,hy-1,34,33)}
+  if(!w&&!sn){g.fillStyle='#b5531f';for(let i=0;i<7;i++){g.beginPath();const a=2.7+i*.36,f=Math.sin(T*9+i)*3;g.ellipse(Math.cos(a)*27,hy+Math.sin(a)*25-2,15,9,a+f*.05,0,TAU);g.fill()}}
+  dot('#f7c9a0',3,hy,28,27);
+  if(!w)dot('#f0b88a',-24,hy+3,6,7);
+  dot('#ef8d7c',-5,hy+10,5.5,4);dot('#ef8d7c',24,hy+10,4.5,4);
+  const bl=(T%3.7)<.13?.6:4.6;dot('#2a1c14',5,hy-1,3.3,bl);dot('#2a1c14',19,hy-1,3.3,bl);
+  if(bl>1){dot('#fff',6.2,hy-3,1.2);dot('#fff',20.2,hy-3,1.2)}
+  dot('#eba57a',13,hy+6,4,3.2);
+  g.strokeStyle='#7a2e22';g.lineWidth=2.6;g.beginPath();g.arc(11,hy+10,8,.35,2.6);g.stroke();
+  line('#7a3f1c',2.6,1,hy-11,8,hy-12.5);line('#7a3f1c',2.6,16,hy-12.5,22,hy-11.5);
+  if(w){g.strokeStyle=K.dark;g.lineWidth=4;g.beginPath();g.ellipse(3,hy,28,27,0,2.2,5.6);g.stroke();g.fillStyle='#8a4b22';g.beginPath();g.ellipse(8,hy-21,14,6,.2,0,TAU);g.fill();g.fillStyle=K.coat;g.beginPath();g.ellipse(6,hy-27,25,7,.1,0,TAU);g.fill()}
+  if(sn){g.fillStyle='#2fa3a0';g.beginPath();g.arc(1,hy-7,29,Math.PI,0);g.fill();g.fillStyle='#f4ead2';g.beginPath();g.roundRect(-31,hy-15,64,13,6);g.fill();line('#217c7a',3,-12,hy-18,-7,hy-32);line('#217c7a',3,2,hy-18,2,hy-34);line('#217c7a',3,16,hy-18,11,hy-32);dot('#f4ead2',1,hy-40,10);
+    g.fillStyle='#f0b232';g.beginPath();g.roundRect(-20,-117,42,13,6);g.fill();const f=Math.sin(T*5)*5;line('#f0b232',10,-16,-110,-30,-102+f*.4,-42,-98+f);line('#c98a10',2,-37,-103+f,-39,-94+f)}
+  if(!w&&!sn){g.fillStyle='#c9622a';[[-14,-22,-.5],[-1,-27,-.2],[12,-25,.2]].forEach(([x,y,a],i)=>{g.beginPath();g.ellipse(x,hy+y,14,8,a+Math.sin(T*10+i)*.12,0,TAU);g.fill()})}
+  tool();
+  limb(K.coat,14,8,-97,h2[0],h2[1],26,1);limb('rgba(0,0,0,.08)',14,8,-97,h2[0],h2[1],26,1);dot(K.hand,h2[0],h2[1],8.5);
+  g.restore();
+}
+
+
+/* ---------- running: 30 frames a second, easing off if the tablet struggles ---------- */
+function size(){
+  const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;
+  const nw=Math.round(H*w/h),q=LEVELS[level][0]*h/H;
+  for(const g of[B,C]){g.canvas.width=nw*q;g.canvas.height=H*q;g.setTransform(q,0,0,q,0,0)}
+  if(nw!==W||snowH.length!==N){W=nw;N=Math.ceil(W/DX)+2;mist.width=Math.ceil(W/4);reset()}
+}
+function idle(){return scene==='none'&&!windy()}
+function frame(t){
+  if(!host||!host.isConnected||!seen){raf=0;return}
+  raf=requestAnimationFrame(frame);
+  const gap=t-last;if(gap<30)return;last=t;
+  if(gap<1000){fps=fps?fps*.95+50/gap:1000/gap;
+    slow=gap>52?slow+1:Math.max(0,slow-.5);
+    if(slow>45&&level<LEVELS.length-1){level++;slow=0;size();counts()}}
+  const dt=Math.min(.07,gap/1000);
+  if(o.demo==='cycle'){demoT+=dt;if(demoT>32){demoT=0;demoI=(demoI+1)%CYCLE.length;show(CYCLE[demoI])}}
+  step(dt);draw();
+  if(o.fps){C.fillStyle='#000';C.fillRect(W/2-190,6,380,34);C.fillStyle='#fff';C.font='20px sans-serif';C.fillText(`${scene}${gust?' wind':''} ${fps.toFixed(0)}fps level ${level} ${C.canvas.width}x${C.canvas.height} ${host.clientWidth}`,W/2-180,30)}
+}
+const show=k=>{scene=k==='wind'?'none':k;gust=k==='wind';next=6;reset()};
+function start(){if(raf&&!still)return;cancelAnimationFrame(raf);raf=0;if(host&&still&&!idle()){for(let i=0;i<200;i++){P.on=false;since=0;step(.03)}draw()}
+  else if(host&&seen&&(o.demo==='cycle'||!idle())){last=performance.now();raf=requestAnimationFrame(frame)}else wipeAll()}
+const wipeAll=()=>{for(const g of[B,C]){g.save();g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,g.canvas.width,g.canvas.height);g.restore()}};
+const ro=window.ResizeObserver?new ResizeObserver(()=>host&&size()):null;
+const io=window.IntersectionObserver?new IntersectionObserver(e=>{seen=e[e.length-1].isIntersecting;if(seen)start()}):null;
+if(DEMO&&o.demo!=='cycle')show(o.demo);
+return{
+  /* Puts the falling weather behind `info` and the glass, drifts and cleaner in front of it. */
+  attach(wrap,info){host=wrap;wrap.insertBefore(back,info);wrap.appendChild(front);for(const x of[ro,io])if(x){x.disconnect();x.observe(wrap)}size();start()},
+  /* Call whenever the weather entity changes. */
+  set(cond,speed,unit){
+    if(DEMO)return;
+    const k={'km/h':.6214,'m/s':2.237,kn:1.151,'ft/s':.6818}[unit]||1,min=o.wind?o.wind*k:20;mph=(parseFloat(speed)||0)*k;
+    const s=SCENES[cond]||'none',g=/^windy/.test(cond)||mph>=(gust?min*.85:min);
+    if(s===scene&&g===gust)return;
+    const same=s===scene;scene=s;gust=g;if(!same||!g)reset();if(idle()){cancelAnimationFrame(raf);raf=0;wipeAll()}else start();
+  },
+  stop(){cancelAnimationFrame(raf);raf=0;host=null;for(const x of[ro,io])if(x)x.disconnect()}
+};
+}
+
+/* ================= the card ================= */
+const SKY={
+  night:'linear-gradient(#0a1030,#1a1f55 55%,#33306e)',
+  dawn:'linear-gradient(#2c3a7a,#8a6fb5 40%,#f39c8b 75%,#fcd38a)',
+  day:'linear-gradient(#1f6fd1,#4aa3ea 50%,#9fd4f6)',
+  grey:'linear-gradient(#4b6584,#7590ad 55%,#a8bccf)',
+  dusk:'linear-gradient(#1d1c52,#6a3a8e 40%,#e0707a 72%,#f7b267)'};
+/* Sizes are in --u, one 800th of the card's height, so the layout scales with the card. */
+const CSS=`
+:host{display:block;height:100%}
+ha-card{display:block;position:relative;overflow:hidden;height:100%;min-height:300px;border:0;color:#fff;isolation:isolate}
+.bg,.layer{position:absolute;inset:0}
+.star{position:absolute;border-radius:50%;background:#fff;animation:tw 3.2s ease-in-out infinite}
+@keyframes tw{0%,100%{opacity:.25}50%{opacity:1}}
+.moon{position:absolute;right:32%;top:8%;width:calc(var(--u)*90);height:calc(var(--u)*90);border-radius:50%;box-shadow:calc(var(--u)*-18) calc(var(--u)*10) 0 0 #f8fafc;transform:rotate(-20deg)}
+.sun{position:absolute;right:32%;top:7%;width:calc(var(--u)*130);height:calc(var(--u)*130);border-radius:50%;background:radial-gradient(circle,#fff7c2 0%,#fde047 45%,rgba(253,224,71,0) 70%);animation:glow 6s ease-in-out infinite}
+.sun.low{top:auto;bottom:22%;right:14%;background:radial-gradient(circle,#ffe4b5 0%,#fb923c 45%,rgba(251,146,60,0) 70%)}
+@keyframes glow{50%{transform:scale(1.08)}}
+.cloud{position:absolute;left:-35%;border-radius:999px;background:#fff;opacity:.55;animation:drift linear infinite}
+.night .cloud{background:#9aa3d8;opacity:.16}
+.cloud::before,.cloud::after{content:'';position:absolute;background:inherit;border-radius:50%}
+.cloud::before{width:55%;height:150%;left:15%;top:-60%}
+.cloud::after{width:40%;height:120%;left:48%;top:-40%}
+@keyframes drift{to{left:130%}}
+.info{position:relative;box-sizing:border-box;height:100%;min-height:inherit;padding:calc(var(--u)*44) calc(var(--u)*60) calc(var(--u)*112);display:flex;flex-direction:column;justify-content:space-between;gap:calc(var(--u)*20);text-shadow:0 2px 12px rgba(0,0,0,.35)}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:calc(var(--u)*20)}
+.clock{font-size:calc(var(--u)*170);font-weight:500;line-height:1;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.date{font-size:max(13px,calc(var(--u)*27));margin-top:calc(var(--u)*8)}
+.wx{background:rgba(10,20,45,.34);border:1px solid rgba(255,255,255,.22);border-radius:calc(var(--u)*22);padding:calc(var(--u)*16) calc(var(--u)*24);font-size:max(12px,calc(var(--u)*20));cursor:pointer}
+.wx b{display:block;font-size:calc(var(--u)*60);font-weight:600;line-height:1.1}
+.cards{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:calc(var(--u)*18);text-shadow:none}
+.warn{padding:16px;position:relative}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){.star,.sun,.cloud{animation:none}.cloud{left:var(--rest)}}`;
+
+const DEFAULTS={sun_entity:'sun.sun',show_clock:true,show_date:true,show_weather:true,cleaner:true,visit_min:5,visit_max:10,intensity:1,demo:'off',show_fps:false};
+const DEMOS=['off','cycle','rain','pour','snow','sleet','wind'];
+
+class WeatherCleanerCard extends HTMLElement{
+  static getStubConfig(hass){return{entity:Object.keys(hass.states).find(e=>e.startsWith('weather.'))||'weather.home'}}
+  static getConfigForm(){
+    const flag=name=>({name,selector:{boolean:{}}}),num=(name,min,max,step,unit)=>({name,selector:{number:{min,max,step,mode:'box',unit_of_measurement:unit}}});
+    const labels={entity:'Weather entity',height:'Height (for example 100vh)',show_clock:'Show clock',show_date:'Show date',show_weather:'Show temperature and condition',cleaner:'Show the cleaner',visit_min:'Shortest time between visits',visit_max:'Longest time between visits',intensity:'Amount of weather',wind_threshold:'Wind speed that brings leaves',demo:'Demo',show_fps:'Show speed (frames per second)'};
+    const help={wind_threshold:'In the unit your weather entity uses. Leave empty for 20 mph.',demo:'Shows a scene whatever the real weather is.'};
+    return{schema:[{name:'entity',required:true,selector:{entity:{filter:{domain:'weather'}}}},{name:'height',selector:{text:{}}},
+      {type:'grid',name:'',schema:[flag('show_clock'),flag('show_date'),flag('show_weather'),flag('cleaner'),num('visit_min',.5,120,.5,'min'),num('visit_max',.5,240,.5,'min'),num('intensity',.3,2,.1),num('wind_threshold',1,200,1),{name:'demo',selector:{select:{mode:'dropdown',options:DEMOS}}},flag('show_fps')]}],
+      computeLabel:s=>labels[s.name],computeHelper:s=>help[s.name]};
+  }
+  constructor(){super();this.attachShadow({mode:'open'})}
+  setConfig(config){
+    if(!config||!config.entity||!String(config.entity).startsWith('weather.'))throw new Error('Set "entity" to a weather entity, such as weather.home');
+    const c=Object.assign({},DEFAULTS,config);
+    if(c.demo===false)c.demo='off';if(c.demo===true)c.demo='cycle';
+    if(!DEMOS.includes(c.demo))throw new Error('"demo" must be one of: '+DEMOS.join(', '));
+    if(c.cards!==undefined&&!Array.isArray(c.cards))throw new Error('"cards" must be a list of cards');
+    for(const k of['visit_min','visit_max','intensity'])if(!(Number(c[k])>0))throw new Error(`"${k}" must be a number above 0`);
+    if(c.wind_threshold!=null&&!(Number(c.wind_threshold)>0))throw new Error('"wind_threshold" must be a number above 0');
+    this._config=c;this._build();if(this._hass)this._update(true);
+  }
+  set hass(hass){
+    const old=this._hass;this._hass=hass;(this._cards||[]).forEach(c=>{c.hass=hass});
+    if(!this._config)return;const{entity,sun_entity}=this._config;
+    if(!old||old.states[entity]!==hass.states[entity]||old.states[sun_entity]!==hass.states[sun_entity]||old.locale!==hass.locale)this._update();
+  }
+  get hass(){return this._hass}
+  getCardSize(){return 7}
+  getGridOptions(){return{columns:'full',rows:8,min_columns:6,min_rows:4}}
+  connectedCallback(){this._timer=setInterval(()=>this._tick(),1000);if(this._config){this._attach();if(this._hass)this._update()}}
+  disconnectedCallback(){clearInterval(this._timer);if(this._ro)this._ro.disconnect();if(this._scene)this._scene.stop()}
+
+  _build(){
+    const c=this._config,root=this.shadowRoot;if(this._scene)this._scene.stop();
+    root.innerHTML=`<style>${CSS}</style><ha-card><div class="bg"></div><div class="layer"></div>
+      <div class="info"><div class="top"><div><div class="clock"></div><div class="date"></div></div><div class="wx" role="button" tabindex="0"><b></b><span></span></div></div><div class="cards" hidden></div></div></ha-card>`;
+    const q=s=>root.querySelector(s);
+    this._el={card:q('ha-card'),bg:q('.bg'),layer:q('.layer'),info:q('.info'),clock:q('.clock'),date:q('.date'),wx:q('.wx'),temp:q('.wx b'),cond:q('.wx span'),cards:q('.cards')};
+    if(c.height)this._el.card.style.height=typeof c.height==='number'?c.height+'px':String(c.height);
+    this._el.clock.hidden=!c.show_clock;this._el.date.hidden=!c.show_date;this._el.wx.hidden=!c.show_weather;
+    const more=()=>this.dispatchEvent(new CustomEvent('hass-more-info',{detail:{entityId:c.entity},bubbles:true,composed:true}));
+    this._el.wx.onclick=more;this._el.wx.onkeydown=e=>{if(e.key==='Enter')more()};
+    this._key='';this._time='';
+    const lo=Number(c.visit_min),hi=Math.max(lo,Number(c.visit_max));
+    this._scene=create({cleaner:c.cleaner!==false,visits:[lo,hi],intensity:clamp(Number(c.intensity),.3,2),wind:c.wind_threshold?Number(c.wind_threshold):null,demo:c.demo==='off'?false:c.demo,fps:!!c.show_fps});
+    this._loadCards(c.cards);if(this.isConnected)this._attach();
+  }
+  _attach(){
+    const{card,info}=this._el,fit=()=>card.style.setProperty('--u',card.clientHeight/800+'px');
+    if(this._ro)this._ro.disconnect();
+    if(window.ResizeObserver){this._ro=new ResizeObserver(fit);this._ro.observe(card)}fit();
+    this._scene.attach(card,info);
+  }
+  async _loadCards(list){
+    this._cards=[];if(!list||!list.length||!window.loadCardHelpers)return;
+    const box=this._el.cards,helpers=await window.loadCardHelpers();
+    if(box!==this._el.cards)return; /* the settings changed while the helpers loaded */
+    this._cards=list.map(x=>{const el=helpers.createCardElement(x);if(this._hass)el.hass=this._hass;box.appendChild(el);return el});box.hidden=false;
+  }
+  _phase(){
+    const sun=this._hass.states[this._config.sun_entity],up=sun?Number(sun.attributes.elevation):NaN;
+    if(isNaN(up)){const h=new Date().getHours();return h<7||h>=19?'night':'day'}
+    return up<-6?'night':up<8?(sun.attributes.rising?'dawn':'dusk'):'day';
+  }
+  _update(){
+    const h=this._hass,st=h.states[this._config.entity],e=this._el;
+    if(!st){e.temp.textContent='--';e.cond.textContent=`${this._config.entity} not found`;this._sky(this._phase(),'');this._scene.set('',0);return this._tick()}
+    const a=st.attributes,t=Number(a.temperature);
+    e.temp.textContent=a.temperature==null||isNaN(t)?'--':Math.round(t)+'°';
+    e.cond.textContent=h.formatEntityState?h.formatEntityState(st):st.state;
+    this._sky(this._phase(),st.state);this._scene.set(st.state,a.wind_speed,a.wind_speed_unit);this._tick();
+  }
+  _sky(phase,cond){
+    const d=this._config.demo;if(d!=='off')cond={cycle:'cloudy',rain:'rainy',pour:'pouring',snow:'snowy',sleet:'snowy-rainy',wind:'partlycloudy'}[d];
+    const key=phase+cond;if(key===this._key)return;this._key=key;
+    const wet=!!SCENES[cond],few=cond==='partlycloudy',cloudy=wet||few||/cloudy|fog|windy|exceptional/.test(cond),out=[];
+    this._el.bg.style.background=phase==='day'&&(wet||cond==='cloudy'||cond==='fog')?SKY.grey:SKY[phase];
+    this._el.layer.className='layer '+phase;
+    if(phase==='night'&&!wet){for(let i=0;i<40;i++){const r=i%5?1.3:2.2;out.push(`<i class="star" style="left:${i*97%100}%;top:${i*53%55}%;width:${r}px;height:${r}px;animation-delay:${i%7*.6}s"></i>`)}if(!cloudy||few)out.push('<i class="moon"></i>')}
+    if((!cloudy||few)&&phase!=='night')out.push(`<i class="sun${phase==='day'?'':' low'}"></i>`);
+    if(cloudy)for(let i=0;i<(few?3:6);i++){const w=260+i*70%220;out.push(`<i class="cloud" style="--rest:${i*17}%;top:${6+i*11%40}%;width:calc(var(--u)*${w});height:calc(var(--u)*${w*.32|0});animation-duration:${70+i*17}s;animation-delay:${-i*23}s"></i>`)}
+    this._el.layer.innerHTML=out.join('');
+  }
+  _tick(){
+    if(!this._hass||!this._el)return;
+    const now=new Date(),l=this._hass.locale||{},lang=l.language||navigator.language,zone=l.time_zone==='server'&&this._hass.config?this._hass.config.time_zone:undefined;
+    const twelve={'12':true,'24':false}[l.time_format],text=now.toLocaleTimeString(lang,{hour:'2-digit',minute:'2-digit',hour12:twelve,timeZone:zone}).replace(/\s?[AP]\.?M\.?$/i,'');
+    if(text===this._time)return;this._time=text;
+    this._el.clock.textContent=text;this._el.date.textContent=now.toLocaleDateString(lang,{weekday:'long',day:'numeric',month:'long',timeZone:zone});
+  }
+}
+if(!customElements.get('weather-cleaner-card')){
+  customElements.define('weather-cleaner-card',WeatherCleanerCard);
+  (window.customCards=window.customCards||[]).push({type:'weather-cleaner-card',name:'Weather Cleaner Card',preview:true,description:'Live rain, snow and wind, with a little person who cleans it up'});
+  /* For other custom cards that want the weather over their own content. */
+  window.WeatherCleaner={create,version:VERSION};
+  console.info(`Weather Cleaner Card ${VERSION}`);
+}
+})();
