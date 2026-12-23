@@ -1,6 +1,8 @@
-# Weather Cleaner Card
+# Weather Cleaner
 
-A Home Assistant card that turns your weather into a live scene, with a little person who comes along and tidies it up.
+A screen saver for Home Assistant that turns your weather into a live scene, with a little person who comes along and tidies it up.
+
+Leave a tablet alone for a few minutes and it fades in over whatever dashboard is open. Tap, and you are back where you were.
 
 ![Heavy rain at night being wiped away](images/rain.png)
 
@@ -24,7 +26,7 @@ It is one JavaScript file with no other cards or libraries needed, and it makes 
 
 1. In HACS, open the three-dot menu and choose **Custom repositories**.
 2. Add this repository's address with the type **Dashboard**.
-3. Install **Weather Cleaner Card** and reload your browser.
+3. Install **Weather Cleaner** and reload your browser.
 
 ### By hand
 
@@ -32,37 +34,60 @@ It is one JavaScript file with no other cards or libraries needed, and it makes 
 2. In **Settings > Dashboards > three-dot menu > Resources**, add `/local/weather-cleaner-card.js` as a **JavaScript module**.
 3. Reload your browser.
 
-## Use
+## Set up the screen saver
 
-Add a card, search for **Weather Cleaner Card** and pick your weather entity. In YAML:
+1. On any dashboard, add a card and search for **Weather Cleaner Screen Saver**. Pick your weather entity.
+2. Open that dashboard on each tablet that should have the screen saver, and tap **Use on this device**.
+
+That's it. It then covers every dashboard on that device, not just the one with the setup card. Devices where you haven't tapped the button, such as phones, are left alone.
+
+You only need one setup card. Change its settings and every device picks them up. Delete it and the screen saver switches off everywhere.
 
 ```yaml
-type: custom:weather-cleaner-card
+type: custom:weather-cleaner-screensaver
 entity: weather.home
+start_after: 5
+wake_entities:
+  - binary_sensor.doorbell
 ```
 
-For a full-screen wall tablet, use a **Panel** view and set the height:
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `start_after` | `5` | Minutes without a touch before it starts |
+| `wake_entities` | none | Closes the screen saver when one of these turns on, rings or fires |
+
+All the [scene settings](#scene-settings) below work here too, except `height`.
+
+### What it can't do
+
+- It only runs while Home Assistant is open on the screen, and not over other apps.
+- After a page reload, it needs a dashboard to have been opened before it can start.
+- It can't dim or switch off the screen, or stop the device going to sleep. Use the device's settings or a kiosk app for that.
+- Clearing the browser's data switches it off on that device, so tap **Use on this device** again.
+
+### Already using a kiosk app?
+
+If your kiosk app has its own screen saver that can show a dashboard, use the card below on a full-screen view and point the app at it. Use one or the other, not both.
+
+## Use it as a card
+
+To put the scene on a dashboard, add a card and search for **Weather Cleaner Card**. For a full-screen view, use a **Panel** view and set the height:
 
 ```yaml
 type: custom:weather-cleaner-card
 entity: weather.home
 height: 100vh
-cards:
-  - type: tile
-    entity: person.someone
-  - type: tile
-    entity: sensor.living_room_temperature
 ```
 
 `100vh` suits kiosk mode, where the Home Assistant header is hidden. With the header showing, use `calc(100vh - 56px)`.
 
-## Settings
+## Scene settings
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `entity` | required | Your weather entity |
 | `height` | fills its space | Any CSS height, such as `100vh` or `400px` |
-| `cards` | none | Cards to show in a row along the bottom (YAML only) |
+| `cards` | none | A list of cards to show in a row along the bottom (YAML only) |
 | `show_clock` | `true` | Show the time |
 | `show_date` | `true` | Show the date |
 | `show_weather` | `true` | Show the temperature and condition |
@@ -86,5 +111,5 @@ The first visit comes sooner than the rest, between half of `visit_min` and `vis
 
 There is no build step. `dist/weather-cleaner-card.js` is the source.
 
-- Open `demo/index.html` in a browser to try every kind of weather without Home Assistant.
+- Open `demo/index.html` in a browser to try every kind of weather, or `demo/screensaver.html` for the screen saver. Neither needs Home Assistant.
 - Run `python tests/smoke.py` to check them all. The top of that file says what to install.

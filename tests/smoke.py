@@ -21,6 +21,59 @@ CASES = [  # name, condition, wind in mph, sun, should anything be painted
     ("windy", "windy", 0, 30, True), ("calm", "cloudy", 5, 30, False), ("sunny", "sunny", 5, 30, False), ("clear", "clear-night", 5, -20, False),
 ]
 
+def screensaver(browser, errors):
+    saver = (ROOT / "demo" / "screensaver.html").as_uri() + "?after=0.05"  # starts after 3 seconds
+    context = browser.new_context(viewport={"width": 1280, "height": 800}, has_touch=True)
+    page = context.new_page()
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(saver)
+    showing = lambda: page.evaluate("() => [...document.querySelectorAll('dialog')].some(d => d.querySelector('weather-cleaner-card') && !d.leaving)")
+    taps = lambda: page.inner_text("#tap").split()[-1]
+    wait = page.wait_for_timeout
+
+    wait(5500); assert not showing(), "started on a device where it is off"
+    page.tap("weather-cleaner-screensaver #on")
+    wait(5500); assert showing(), "did not start"
+    if OUT: page.screenshot(path=OUT / "screensaver.png")
+    print("ok  starts only where it is switched on")
+
+    box = page.locator("#tap").bounding_box()
+    page.touchscreen.tap(box["x"] + 20, box["y"] + 20)
+    wait(900); assert not showing() and taps() == "0", "the closing tap reached the dashboard"
+    page.touchscreen.tap(box["x"] + 20, box["y"] + 20)
+    wait(100); assert taps() == "1", "dashboard does not respond afterwards"
+    print("ok  a tap closes it and goes no further")
+
+    page.reload(); wait(6000); assert showing(), "forgot it was on after a reload"
+    page.keyboard.press("a"); wait(900); assert not showing()
+    print("ok  remembered after a reload, closes on a key")
+
+    page.click("#open"); wait(6000); assert showing()
+    top = page.evaluate("() => document.elementFromPoint(640, 400).closest('dialog').id")
+    assert top != "dlg", "an open dialog sits on top"
+    page.touchscreen.tap(640, 400); wait(900); assert not showing()
+    page.evaluate("() => document.getElementById('dlg').close()")
+    print("ok  covers an open dialog")
+
+    wait(5500); assert showing()
+    page.evaluate("() => demo.ring()"); wait(1800); assert not showing()
+    wait(2500); assert not showing(), "came back while the doorbell was ringing"
+    print("ok  the doorbell closes it")
+
+    page.evaluate("() => { demo.page.views[0].sections[0].cards[0].show_clock = false }")
+    wait(6000); assert page.evaluate("() => document.querySelector('dialog weather-cleaner-card')._config.show_clock") is False
+    print("ok  picks up changed settings")
+
+    page.touchscreen.tap(640, 400); wait(500)
+    page.evaluate("() => { demo.page.views = [] }"); wait(6000)
+    assert not showing() and not page.evaluate("() => JSON.parse(localStorage['weather-cleaner-screensaver']).on")
+    print("ok  switches off when the setup card is deleted")
+
+    page.reload(); page.tap("weather-cleaner-screensaver #try"); wait(900); assert showing()
+    page.mouse.click(300, 300); wait(900); assert not showing()
+    print("ok  preview")
+    context.close()
+
 def main():
     with sync_playwright() as p:
         browser = p.chromium.launch()
@@ -67,6 +120,7 @@ def main():
             if OUT:
                 page.locator("weather-cleaner-card").screenshot(path=OUT / f"size-{w}x{h}.png")
         print("ok  screen sizes")
+        screensaver(browser, errors)
         browser.close()
         assert not errors, errors
 

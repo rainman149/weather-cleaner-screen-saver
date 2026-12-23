@@ -1,8 +1,8 @@
-/* Weather Cleaner Card for Home Assistant
+/* Weather Cleaner for Home Assistant: a screen saver, and a card
    Live rain, snow and wind over a sky that follows the sun, and a little person who tidies it all up.
    Plain JavaScript with no build step: this file is both the source and what Home Assistant loads. */
 (() => {
-const VERSION='0.1.0';
+const VERSION='0.2.0';
 if(!CanvasRenderingContext2D.prototype.roundRect)CanvasRenderingContext2D.prototype.roundRect=function(x,y,w,h,r){r=Math.min(r,w/2,h/2);this.moveTo(x+r,y);this.arcTo(x+w,y,x+w,y+h,r);this.arcTo(x+w,y+h,x,y+h,r);this.arcTo(x,y+h,x,y,r);this.arcTo(x,y,x+w,y,r);this.closePath()};
 const H=800,F=790,TAU=Math.PI*2,rnd=(a,b)=>a+Math.random()*(b-a),lerp=(a,b,t)=>a+(b-a)*Math.min(1,t),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 /* Home Assistant weather conditions that bring a scene. Windy ones are handled in set(). */
@@ -262,7 +262,7 @@ const SKY={
 /* Sizes are in --u, one 800th of the card's height, so the layout scales with the card. */
 const CSS=`
 :host{display:block;height:100%}
-ha-card{display:block;position:relative;overflow:hidden;height:100%;min-height:300px;border:0;color:#fff;isolation:isolate}
+ha-card{display:block;position:relative;overflow:hidden;height:100%;min-height:300px;border:0;border-radius:var(--ha-card-border-radius,12px);color:#fff;isolation:isolate}
 .bg,.layer{position:absolute;inset:0}
 .star{position:absolute;border-radius:50%;background:#fff;animation:tw 3.2s ease-in-out infinite}
 @keyframes tw{0%,100%{opacity:.25}50%{opacity:1}}
@@ -381,11 +381,122 @@ class WeatherCleanerCard extends HTMLElement{
     this._el.clock.textContent=text;this._el.date.textContent=now.toLocaleDateString(lang,{weekday:'long',day:'numeric',month:'long',timeZone:zone});
   }
 }
+/* ================= the screen saver =================
+   Lives alongside Home Assistant's pages rather than on one, so it can cover any dashboard.
+   Each browser remembers whether it is switched on. The settings are read from the setup card on its
+   dashboard, so changing them there reaches every device. */
+const SETUP='weather-cleaner-screensaver',STORE='weather-cleaner-screensaver';
+const Saver={
+  view:null,config:null,last:Date.now(),
+  ha(){const el=document.querySelector('home-assistant');return el&&el.hass},
+  read(){try{return JSON.parse(localStorage.getItem(STORE))||{}}catch(e){return{}}},
+  write(v){try{localStorage.setItem(STORE,JSON.stringify(v));return true}catch(e){return false}},
+  isOn(){return !!this.read().on},
+  turnOn(config){const page=location.pathname.split('/')[1];this.last=Date.now();this.config=config;return this.write({on:true,dashboard:page==='lovelace'?null:page,config})},
+  turnOff(){this.config=null;this.write({on:false})},
+
+  /* Reads the settings again from the dashboard. If the setup card has gone, the screen saver switches itself off. */
+  async refresh(){
+    const saved=this.read(),hass=this.ha();if(!saved.on)return null;
+    if(hass&&hass.callWS)try{
+      const page=await hass.callWS({type:'lovelace/config',url_path:saved.dashboard}),find=x=>{
+        if(!x||typeof x!=='object')return null;if(x.type==='custom:'+SETUP)return x;
+        for(const v of Object.values(x)){const hit=find(v);if(hit)return hit}return null};
+      saved.config=find(page);if(!saved.config){this.turnOff();return null}
+      this.write(saved);
+    }catch(e){if(e&&e.code==='config_not_found'){this.turnOff();return null}/* offline or no access: carry on with the last known settings */}
+    return this.config=saved.config;
+  },
+
+  /* A doorbell or similar: on, ringing, or an event entity that has just fired. */
+  calls(hass){return[].concat(this.config&&this.config.wake_entities||[]).map(id=>{const s=hass.states[id];return s&&!/^(off|idle|unavailable|unknown)$/.test(s.state)?id+s.state:''})},
+
+  async tick(){
+    const hass=this.ha();if(!hass)return;
+    if(this.view){
+      if(this.card.hass!==hass)this.card.hass=hass;
+      const now=this.calls(hass);if(now.some((c,i)=>c&&c!==this.heard[i]))this.stop();this.heard=now;return;
+    }
+    if(this.busy||!this.isOn())return;
+    if(!this.config){this.busy=true;try{await this.refresh()}finally{this.busy=false}if(!this.config)return}
+    if(this.calls(hass).some(c=>/on$|ringing$/.test(c)))this.last=Date.now();
+    if(document.hidden||document.fullscreenElement||/[?&]edit=1/.test(location.search)){this.last=Date.now();return}
+    if(Date.now()-this.last<(Number(this.config.start_after)||5)*60000)return;
+    this.busy=true;try{const c=await this.refresh();if(c&&Date.now()-this.last>1000)this.start(c)}finally{this.busy=false}
+  },
+
+  start(config){
+    const hass=this.ha();if(this.view||!hass)return;
+    const box=document.createElement('dialog'),card=document.createElement('weather-cleaner-card');
+    try{card.setConfig(Object.assign({},config,{height:'100%'}))}catch(e){console.error('Weather Cleaner screen saver:',e.message);this.last=Date.now();return}
+    box.setAttribute('aria-label','Screen saver. Tap to close.');
+    box.style.cssText='position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;border:0;outline:0;overflow:hidden;background:#000;z-index:2147483000;opacity:0;transition:opacity .6s;cursor:none;touch-action:none';
+    card.style.setProperty('--ha-card-border-radius','0');card.hass=hass;box.appendChild(card);
+    /* Everything stops here, so the tap that closes the screen saver never reaches the dashboard. */
+    let from=null;const born=Date.now(),eat=e=>{e.stopPropagation();if(e.cancelable)e.preventDefault()};
+    for(const n of['pointerdown','mousedown','mouseup','touchstart','touchend','dblclick','contextmenu','wheel'])box.addEventListener(n,eat,{capture:true,passive:false});
+    box.addEventListener('pointerup',e=>{eat(e);setTimeout(()=>this.stop(),350)},true);
+    for(const n of['click','keydown','cancel','wheel'])box.addEventListener(n,e=>{eat(e);this.stop()},{capture:true,passive:false});
+    box.addEventListener('pointermove',e=>{if(e.pointerType!=='mouse'||Date.now()-born<1000)return;from=from||[e.clientX,e.clientY];if(Math.hypot(e.clientX-from[0],e.clientY-from[1])>12)this.stop()},true);
+    document.body.appendChild(box);
+    /* A modal dialog also covers any Home Assistant dialog that was left open. */
+    if(box.showModal)box.showModal();else box.setAttribute('open','');
+    this.view=box;this.card=card;this.config=this.config||config;this.heard=this.calls(hass);
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{box.style.opacity=1}));
+  },
+  stop(){
+    const box=this.view;this.last=Date.now();if(!box||box.leaving)return;
+    box.leaving=true;box.style.opacity=0;box.style.transitionDuration='.3s';
+    setTimeout(()=>{if(box.close&&box.open)box.close();box.remove();this.view=this.card=null;this.last=Date.now()},320);
+  },
+  listen(){
+    const seen=()=>{this.last=Date.now()};
+    for(const n of['pointerdown','pointermove','keydown','wheel','touchstart'])window.addEventListener(n,seen,{capture:true,passive:true});
+    setInterval(()=>this.tick(),1000);
+  }
+};
+
+/* The card that holds the screen saver's settings and switches it on for the device you are looking at. */
+class WeatherCleanerSetup extends HTMLElement{
+  static getStubConfig(hass){return{entity:WeatherCleanerCard.getStubConfig(hass).entity,start_after:5}}
+  static getConfigForm(){
+    const f=WeatherCleanerCard.getConfigForm(),label=f.computeLabel,help=f.computeHelper;
+    return{schema:[f.schema[0],{name:'start_after',selector:{number:{min:.5,max:240,step:.5,mode:'box',unit_of_measurement:'min'}}},{name:'wake_entities',selector:{entity:{multiple:true}}},f.schema[2]],
+      computeLabel:s=>({start_after:'Start after no touch for',wake_entities:'Close when one of these goes off'}[s.name]||label(s)),
+      computeHelper:s=>({wake_entities:'For example a doorbell sensor.'}[s.name]||help(s))};
+  }
+  constructor(){super();this.attachShadow({mode:'open'})}
+  setConfig(config){
+    if(config&&config.start_after!=null&&!(Number(config.start_after)>0))throw new Error('"start_after" must be a number of minutes above 0');
+    document.createElement('weather-cleaner-card').setConfig(config); /* same checks as the card */
+    this._config=config;this._draw();
+  }
+  set hass(h){this._hass=h}
+  getCardSize(){return 3}
+  getGridOptions(){return{columns:12,min_columns:6}}
+  _draw(note){
+    const on=Saver.isOn(),mins=Number(this._config.start_after)||5;
+    this.shadowRoot.innerHTML=`<style>
+      ha-card{display:block;padding:16px;color:var(--primary-text-color)}
+      b{display:block;font-size:18px;font-weight:500}p{margin:6px 0 16px;color:var(--secondary-text-color);line-height:1.45}
+      div{display:flex;flex-wrap:wrap;gap:8px}
+      button{font:inherit;min-height:44px;padding:8px 18px;border-radius:22px;cursor:pointer;border:1px solid var(--primary-color);background:none;color:var(--primary-color)}
+      button.main{background:var(--primary-color);color:var(--text-primary-color,#fff)}
+    </style><ha-card><b>Weather screen saver</b><p role="status"></p><div><button id="on" class="${on?'':'main'}">${on?'Turn off on this device':'Use on this device'}</button><button id="try">Preview</button></div></ha-card>`;
+    const $=i=>this.shadowRoot.getElementById(i);
+    this.shadowRoot.querySelector('p').textContent=note||(on?`On for this device. Starts after ${mins} minute${mins===1?'':'s'} without a touch, over any dashboard.`:'Off for this device. Other devices keep their own setting.');
+    $('on').onclick=()=>{const ok=on?(Saver.turnOff(),true):Saver.turnOn(this._config);this._draw(ok?'':'This browser is not letting the setting be saved.')};
+    $('try').onclick=()=>Saver.start(this._config);
+  }
+}
+
 if(!customElements.get('weather-cleaner-card')){
   customElements.define('weather-cleaner-card',WeatherCleanerCard);
-  (window.customCards=window.customCards||[]).push({type:'weather-cleaner-card',name:'Weather Cleaner Card',preview:true,description:'Live rain, snow and wind, with a little person who cleans it up'});
+  customElements.define(SETUP,WeatherCleanerSetup);
+  Saver.listen();
+  (window.customCards=window.customCards||[]).push({type:SETUP,name:'Weather Cleaner Screen Saver',description:'Settings for the screen saver, and the switch for this device'},{type:'weather-cleaner-card',name:'Weather Cleaner Card',preview:true,description:'Live rain, snow and wind, with a little person who cleans it up'});
   /* For other custom cards that want the weather over their own content. */
-  window.WeatherCleaner={create,version:VERSION};
+  window.WeatherCleaner={create,version:VERSION,start:()=>Saver.config?Saver.start(Saver.config):Saver.refresh().then(c=>c&&Saver.start(c)),stop:()=>Saver.stop()};
   console.info(`Weather Cleaner Card ${VERSION}`);
 }
 })();

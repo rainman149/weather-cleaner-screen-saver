@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Weather Cleaner screen saver demo</title>
+<style>body{margin:0;padding:24px;min-height:100vh;box-sizing:border-box;background:#eef1f5;color:#1c1b22;font:16px system-ui,sans-serif;--primary-color:#0b6bcb;--secondary-text-color:#555}ha-card{background:#fff;border-radius:12px;max-width:520px}.b{font:inherit;padding:14px 20px;margin:16px 8px 0 0}</style></head>
+<body>
+<h1>Pretend dashboard</h1>
+<div id="slot"></div>
+<button class="b" id="tap">Taps that got through: 0</button><button class="b" id="open">Open a dialog</button><button class="b" id="ring">Ring the doorbell</button>
+<dialog id="dlg">A Home Assistant dialog left open</dialog>
+<script src="../dist/weather-cleaner-card.js"></script>
+<script>
+/* A tiny stand-in for Home Assistant. ?after=0.05 sets the wait in minutes. */
+customElements.define('ha-card',class extends HTMLElement{});
+const q=new URLSearchParams(location.search),$=i=>document.getElementById(i);
+const settings={type:'custom:weather-cleaner-screensaver',entity:'weather.demo',start_after:Number(q.get('after'))||.2,wake_entities:['binary_sensor.doorbell'],visit_min:.1,visit_max:.3};
+const demo=window.demo={page:{views:[{sections:[{cards:[settings]}]}]}};
+const ha=document.createElement('home-assistant');document.body.prepend(ha);
+const set=bell=>{ha.hass={locale:{language:'en-GB',time_format:'24'},callWS:async()=>JSON.parse(JSON.stringify(demo.page)),states:{'weather.demo':{state:q.get('state')||'snowy',attributes:{temperature:1,wind_speed:5,wind_speed_unit:'mph'}},'sun.sun':{state:'x',attributes:{elevation:30}},'binary_sensor.doorbell':{state:bell}}}};
+set('off');
+const setup=document.createElement('weather-cleaner-screensaver');setup.setConfig(settings);setup.hass=ha.hass;$('slot').append(setup);
+let n=0;$('tap').onclick=()=>{$('tap').textContent=`Taps that got through: ${++n}`};
+$('open').onclick=()=>$('dlg').showModal();demo.ring=()=>{set('on');setTimeout(()=>set('off'),2500)};$('ring').onclick=demo.ring;
+</script>
+</body></html>
