@@ -48,6 +48,19 @@ def characters(page):
         assert page.evaluate("c => { try { document.createElement('weather-cleaner-card').setConfig((0,eval)('({entity:\"weather.x\",'+c+'})')); return false } catch (e) { return true } }", bad), bad
     print("ok  wrong character settings are refused")
 
+    form = page.evaluate("""() => ['weather-cleaner-card', 'weather-cleaner-screensaver'].map(n => { const f = customElements.get(n).getConfigForm();
+      const pick = f.schema.flatMap(x => x.schema || [x]).find(x => x.name === 'character').selector.select;
+      const flat = f.schema.flatMap(x => x.schema || [x]); return [pick.options.length, pick.options.every(x => x.label && x.image.src.startsWith('data:image/png') && x.image.src.length > 2000), flat.every(x => f.computeLabel(x))] })""")
+    assert form == [[9, True, True], [9, True, True]], form
+    print("ok  settings form has pictures and labels")
+
+    follow = """async setup => { const hass = {callWS: async m => ({asked: m.url_path, views: [{sections: [{cards: setup ? [{type: 'custom:weather-cleaner-screensaver', entity: 'weather.x', ...setup}] : []}]}]})};
+      return WeatherCleaner.settings(hass, 'my-page') }"""
+    got = page.evaluate(follow, {"character": "random", "random_from": ["fox"], "visit_min": 3, "demo": "snow", "seasonal": False})
+    assert (got["character"], got["random_from"], got["visits"], got["demo"], got["seasonal"]) == ("random", ["fox"], [3, 10], "snow", False), got
+    assert page.evaluate(follow, {})["demo"] is False and page.evaluate(follow, None) is None
+    print("ok  other cards can follow the setup card")
+
 def screensaver(browser, errors):
     saver = (ROOT / "demo" / "screensaver.html").as_uri() + "?after=0.05"  # starts after 3 seconds
     context = browser.new_context(viewport={"width": 1280, "height": 800}, has_touch=True)

@@ -2,7 +2,7 @@
    Live rain, snow and wind over a sky that follows the sun, and a little person who tidies it all up.
    Plain JavaScript with no build step: this file is both the source and what Home Assistant loads. */
 (() => {
-const VERSION='0.3.0';
+const VERSION='0.4.0';
 if(!CanvasRenderingContext2D.prototype.roundRect)CanvasRenderingContext2D.prototype.roundRect=function(x,y,w,h,r){r=Math.min(r,w/2,h/2);this.moveTo(x+r,y);this.arcTo(x+w,y,x+w,y+h,r);this.arcTo(x+w,y+h,x,y+h,r);this.arcTo(x,y+h,x,y,r);this.arcTo(x,y,x+w,y,r);this.closePath()};
 const H=800,F=790,TAU=Math.PI*2,rnd=(a,b)=>a+Math.random()*(b-a),lerp=(a,b,t)=>a+(b-a)*Math.min(1,t),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 /* Home Assistant weather conditions that bring a scene. Windy ones are handled in set(). */
@@ -376,6 +376,13 @@ ha-card{display:block;position:relative;overflow:hidden;height:100%;min-height:3
 
 const DEFAULTS={sun_entity:'sun.sun',show_clock:true,show_date:true,show_weather:true,cleaner:true,character:'person',seasonal:true,visit_min:5,visit_max:10,intensity:1,demo:'off',show_fps:false};
 const DEMOS=['off','cycle','rain','pour','snow','sleet','wind'];
+/* Turns card settings into options for create(). */
+const sceneOptions=c=>{c=Object.assign({},DEFAULTS,c);const lo=Number(c.visit_min)||5;return{cleaner:c.cleaner!==false,character:c.character,random_from:c.random_from,seasonal:c.seasonal!==false,skin:c.skin,hair:c.hair,raincoat:c.raincoat,winter_coat:c.winter_coat,jumper:c.jumper,
+  visits:[lo,Math.max(lo,Number(c.visit_max)||10)],intensity:clamp(Number(c.intensity)||1,.3,2),wind:c.wind_threshold?Number(c.wind_threshold):null,demo:c.demo!=='off'&&DEMOS.includes(c.demo)?c.demo:false,fps:!!c.show_fps}};
+/* A small picture of a character for the settings form. */
+const pictures={};
+const picture=who=>{if(pictures[who])return pictures[who];const c=cv(200,200),g=c.getContext('2d');g.fillStyle='#7f9ab8';g.beginPath();g.roundRect(0,0,200,200,24);g.fill();
+  if(who==='random'){g.fillStyle='#fff';g.font='600 120px sans-serif';g.textAlign='center';g.fillText('?',100,142)}else{g.setTransform(.66,0,0,.66,34,-338);portrait(g,who,'wind')}return pictures[who]=c.toDataURL()};
 
 class WeatherCleanerCard extends HTMLElement{
   static getStubConfig(hass){return{entity:Object.keys(hass.states).find(e=>e.startsWith('weather.'))||'weather.home'}}
@@ -386,7 +393,7 @@ class WeatherCleanerCard extends HTMLElement{
     const help={seasonal:'Santa in December, the Easter Bunny at Easter and a ghost at Halloween, taking turns with your choice.',random_from:'Leave empty for the little person, robot, penguin, fox and bear.',wind_threshold:'In the unit your weather entity uses. Leave empty for 20 mph.',demo:'Shows a scene whatever the real weather is.'};
     return{schema:[{name:'entity',required:true,selector:{entity:{filter:{domain:'weather'}}}},{name:'height',selector:{text:{}}},
       {type:'grid',name:'',schema:[flag('show_clock'),flag('show_date'),flag('show_weather'),flag('cleaner'),num('visit_min',.5,120,.5,'min'),num('visit_max',.5,240,.5,'min'),num('intensity',.3,2,.1),num('wind_threshold',1,200,1),{name:'demo',selector:{select:{mode:'dropdown',options:DEMOS}}},flag('show_fps')]},
-      {type:'expandable',name:'',title:'Character',schema:[{name:'character',selector:{select:{mode:'dropdown',options:names([...Object.keys(NAMES),'random'])}}},{name:'random_from',selector:{select:{multiple:true,options:names(Object.keys(NAMES))}}},flag('seasonal'),paint('skin'),paint('hair'),paint('raincoat'),paint('winter_coat'),paint('jumper')]}],
+      {type:'expandable',name:'',title:'Character',schema:[{name:'character',selector:{select:{mode:'box',box_max_columns:3,options:names([...Object.keys(NAMES),'random']).map(x=>({...x,image:{src:picture(x.value)}}))}}},{name:'random_from',selector:{select:{multiple:true,options:names(Object.keys(NAMES))}}},flag('seasonal'),paint('skin'),paint('hair'),paint('raincoat'),paint('winter_coat'),paint('jumper')]}],
       computeLabel:s=>labels[s.name],computeHelper:s=>help[s.name]};
   }
   constructor(){super();this.attachShadow({mode:'open'})}
@@ -425,8 +432,7 @@ class WeatherCleanerCard extends HTMLElement{
     const more=()=>this.dispatchEvent(new CustomEvent('hass-more-info',{detail:{entityId:c.entity},bubbles:true,composed:true}));
     this._el.wx.onclick=more;this._el.wx.onkeydown=e=>{if(e.key==='Enter')more()};
     this._key='';this._time='';
-    const lo=Number(c.visit_min),hi=Math.max(lo,Number(c.visit_max));
-    this._scene=create({cleaner:c.cleaner!==false,character:c.character,random_from:c.random_from,seasonal:c.seasonal!==false,skin:c.skin,hair:c.hair,raincoat:c.raincoat,winter_coat:c.winter_coat,jumper:c.jumper,visits:[lo,hi],intensity:clamp(Number(c.intensity),.3,2),wind:c.wind_threshold?Number(c.wind_threshold):null,demo:c.demo==='off'?false:c.demo,fps:!!c.show_fps});
+    this._scene=create(sceneOptions(c));
     this._loadCards(c.cards);if(this.isConnected)this._attach();
   }
   _attach(){
@@ -478,6 +484,13 @@ class WeatherCleanerCard extends HTMLElement{
    Each browser remembers whether it is switched on. The settings are read from the setup card on its
    dashboard, so changing them there reaches every device. */
 const SETUP='weather-cleaner-screensaver',STORE='weather-cleaner-screensaver';
+/* The setup card's settings, read from the dashboard it is on, or null if it is not there. */
+async function readSetup(hass,dashboard){
+  const page=await hass.callWS({type:'lovelace/config',url_path:dashboard}),find=x=>{
+    if(!x||typeof x!=='object')return null;if(x.type==='custom:'+SETUP)return x;
+    for(const v of Object.values(x)){const hit=find(v);if(hit)return hit}return null};
+  return find(page);
+}
 const Saver={
   view:null,config:null,last:Date.now(),
   ha(){const el=document.querySelector('home-assistant');return el&&el.hass},
@@ -491,10 +504,7 @@ const Saver={
   async refresh(){
     const saved=this.read(),hass=this.ha();if(!saved.on)return null;
     if(hass&&hass.callWS)try{
-      const page=await hass.callWS({type:'lovelace/config',url_path:saved.dashboard}),find=x=>{
-        if(!x||typeof x!=='object')return null;if(x.type==='custom:'+SETUP)return x;
-        for(const v of Object.values(x)){const hit=find(v);if(hit)return hit}return null};
-      saved.config=find(page);if(!saved.config){this.turnOff();return null}
+      saved.config=await readSetup(hass,saved.dashboard);if(!saved.config){this.turnOff();return null}
       this.write(saved);
     }catch(e){if(e&&e.code==='config_not_found'){this.turnOff();return null}/* offline or no access: carry on with the last known settings */}
     return this.config=saved.config;
@@ -588,7 +598,10 @@ if(!customElements.get('weather-cleaner-card')){
   Saver.listen();
   (window.customCards=window.customCards||[]).push({type:SETUP,name:'Weather Cleaner Screen Saver',description:'Settings for the screen saver, and the switch for this device'},{type:'weather-cleaner-card',name:'Weather Cleaner Card',preview:true,description:'Live rain, snow and wind, with a little person who cleans it up'});
   /* For other custom cards that want the weather over their own content. */
-  window.WeatherCleaner={create,version:VERSION,names:NAMES,portrait,guest,start:()=>Saver.config?Saver.start(Saver.config):Saver.refresh().then(c=>c&&Saver.start(c)),stop:()=>Saver.stop()};
+  window.WeatherCleaner={create,version:VERSION,names:NAMES,portrait,guest,
+    /* Options for create(), following the setup card on a dashboard. Null if there is no setup card there. */
+    settings:async(hass,dashboard)=>{const c=await readSetup(hass,dashboard);return c&&sceneOptions(c)},
+    start:()=>Saver.config?Saver.start(Saver.config):Saver.refresh().then(c=>c&&Saver.start(c)),stop:()=>Saver.stop()};
   console.info(`Weather Cleaner Card ${VERSION}`);
 }
 })();

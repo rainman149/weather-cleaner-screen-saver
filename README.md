@@ -42,7 +42,7 @@ It is one JavaScript file with no other cards or libraries needed, and it makes 
 
 That's it. It then covers every dashboard on that device, not just the one with the setup card. Devices where you haven't tapped the button, such as phones, are left alone.
 
-You only need one setup card. Change its settings and every device picks them up. Delete it and the screen saver switches off everywhere.
+You only need one setup card. To change anything, edit the dashboard, edit the card and pick what you want in the form. The characters are shown as pictures. Every device picks up the change the next time the screen saver starts. Delete it and the screen saver switches off everywhere.
 
 ```yaml
 type: custom:weather-cleaner-screensaver
@@ -127,6 +127,18 @@ random_from:
 ### Visits
 
 The first visit comes sooner than the rest, between half of `visit_min` and `visit_min`.
+
+## Using the scene in your own card
+
+`window.WeatherCleaner` gives other custom cards the weather and the cleaner:
+
+```js
+const options = await WeatherCleaner.settings(hass, 'my-dashboard'); // follow the setup card on that dashboard, or null
+const scene = WeatherCleaner.create(options || {});
+scene.attach(wrapper, content);            // weather goes behind and in front of content
+scene.set('snowy', 12, 'mph');             // call when the weather changes
+scene.stop();                              // call when your card is removed
+```
 
 ## Good to know
 
