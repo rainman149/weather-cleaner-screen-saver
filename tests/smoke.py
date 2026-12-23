@@ -26,14 +26,14 @@ def characters(page):
     names = page.evaluate("Object.keys(WeatherCleaner.names)")
     assert len(names) == 8, names
     # every character in every outfit draws, and no two look the same
-    seen = page.evaluate("""() => Object.keys(WeatherCleaner.names).flatMap(n => ['wet', 'snow', 'wind'].map(j => {
+    seen = page.evaluate("""() => Object.keys(WeatherCleaner.names).flatMap(n => ['wet', 'snow', 'wind', 'sun', 'polish', 'stars'].map(j => {
       const c = document.createElement('canvas'); c.width = 300; c.height = 320; const g = c.getContext('2d');
       g.translate(20, -490); WeatherCleaner.portrait(g, n, j); return c.toDataURL() }))""")
-    assert len(set(seen)) == 24 and min(map(len, seen)) > 5000
+    assert len(set(seen)) == 48 and min(map(len, seen)) > 5000
     for i, name in enumerate(names + ["random"]):
-        scene = ["rain", "snow", "wind"][i % 3]
+        scene = ["rain", "snow", "wind", "sun", "polish", "stars"][i % 6]
         page.evaluate("([c, d]) => { const x = document.querySelector('weather-cleaner-card'); x.setConfig({entity: 'weather.demo', height: '100%', character: c, demo: d}); x._scene.send() }", [name, scene])
-        page.wait_for_timeout(700)
+        page.wait_for_timeout(700 if i % 6 < 3 else 3500)  # dry days: they have to walk on first
         assert sum(page.evaluate(PAINTED)) > 0, name
     print("ok  every character")
 
@@ -143,7 +143,7 @@ def main():
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         for name, state, wind, sun, busy in CASES:
-            page.goto(f"{PAGE}?state={state}&wind={wind}&sun={sun}&visit=0.05&cards=3")
+            page.goto(f"{PAGE}?state={state}&wind={wind}&sun={sun}&visit={0.05 if busy else 5}&cards=3")
             page.wait_for_timeout(9000 if busy else 1500)
             painted = page.evaluate(PAINTED)
             assert page.evaluate("() => document.querySelector('weather-cleaner-card').shadowRoot.querySelector('canvas').width") > 400, 'scene has no size'
@@ -151,6 +151,21 @@ def main():
             if OUT:
                 page.locator("weather-cleaner-card").screenshot(path=OUT / f"{name}.png")
             print("ok ", name)
+
+        # dry days: nothing is drawn until someone drops by, and it all stops again once they have gone
+        for name, state, sun in [("sunbathing", "sunny", 30), ("polishing", "cloudy", 30), ("stargazing", "clear-night", -20)]:
+            page.goto(f"{PAGE}?state={state}&sun={sun}&visit=0.04")
+            page.wait_for_timeout(700)
+            assert sum(page.evaluate(PAINTED)) == 0, name
+            page.wait_for_timeout(9000)
+            assert sum(page.evaluate(PAINTED)) > 0, name
+            if OUT:
+                page.locator("weather-cleaner-card").screenshot(path=OUT / f"{name}.png")
+        page.evaluate("() => { window.drawn = 0; const f = window.requestAnimationFrame; window.requestAnimationFrame = g => { window.drawn++; return f(g) } }")
+        page.evaluate("() => { const c = document.querySelector('weather-cleaner-card'); c.setConfig({entity: 'weather.demo', height: '100%', dry: false, visit_min: .02, visit_max: .02}); c.hass = c.hass }")
+        page.wait_for_timeout(500); page.evaluate("window.drawn = 0"); page.wait_for_timeout(3000)
+        assert sum(page.evaluate(PAINTED)) == 0 and page.evaluate("window.drawn") == 0, "dry-day visits can not be switched off, or it keeps running"
+        print("ok  dry days")
 
         # weather that stops leaves a clean screen, and weather that starts again comes back
         page.goto(f"{PAGE}?state=snowy")
