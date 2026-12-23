@@ -38,11 +38,20 @@ It is one JavaScript file with no other cards or libraries needed, and it makes 
 ## Set up the screen saver
 
 1. On any dashboard, add a card and search for **Weather Cleaner Screen Saver**. Pick your weather entity.
-2. Open that dashboard on each tablet that should have the screen saver, and tap **Use on this device**.
+2. Open that dashboard on each tablet that should have the screen saver, and turn on **Screen saver on this device**.
 
-That's it. It then covers every dashboard on that device, not just the one with the setup card. Devices where you haven't tapped the button, such as phones, are left alone.
+That's it. It then covers every dashboard on that device, not just the one with the setup card. Devices where you haven't turned it on, such as phones, are left alone.
 
-You only need one setup card. To change anything, edit the dashboard, edit the card and pick what you want in the form. The characters are shown as pictures. Every device picks up the change the next time the screen saver starts. Delete it and the screen saver switches off everywhere.
+![The settings page](images/settings.png)
+
+### Changing the settings
+
+Everything is on the card, and changes save as you make them. The preview at the top lets you try rain, snow and wind without affecting your other devices.
+
+- **All devices** changes the shared settings. They are saved in the dashboard, so only admins can change them, and every device picks them up the next time its screen saver starts.
+- **Just this device** keeps your choices on the device you are using, on top of the shared settings. Anyone can do this.
+
+You only need one of these cards. Delete it and the screen saver switches off everywhere. You can also use Home Assistant's own card editor, or YAML. If your dashboards are in YAML files, change the shared settings there.
 
 ```yaml
 type: custom:weather-cleaner-screensaver
@@ -64,7 +73,7 @@ All the [scene settings](#scene-settings) below work here too, except `height`.
 - It only runs while Home Assistant is open on the screen, and not over other apps.
 - After a page reload, it needs a dashboard to have been opened before it can start.
 - It can't dim or switch off the screen, or stop the device going to sleep. Use the device's settings or a kiosk app for that.
-- Clearing the browser's data switches it off on that device, so tap **Use on this device** again.
+- Clearing the browser's data switches it off on that device, along with that device's own settings, so turn it on again.
 
 ### Already using a kiosk app?
 
