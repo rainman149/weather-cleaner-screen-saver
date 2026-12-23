@@ -26,10 +26,18 @@ It is one JavaScript file with no other cards or libraries needed, and it makes 
 
 ## Install
 
-### HACS
+### Marketplace (Home Assistant 2026.11 or later)
+
+The Marketplace is what HACS became when it was built into Home Assistant. Adding a project by its link needs a connected GitHub account.
+
+1. Go to **Settings > Marketplace** and choose **Add from link**.
+2. Paste `https://github.com/rainman149/weather-cleaner-screen-saver`.
+3. Install **Weather Cleaner Screen Saver** and reload your browser.
+
+### HACS (earlier versions)
 
 1. In HACS, open the three-dot menu and choose **Custom repositories**.
-2. Add this repository's address with the type **Dashboard**.
+2. Add `https://github.com/rainman149/weather-cleaner-screen-saver` with the type **Dashboard**.
 3. Install **Weather Cleaner Screen Saver** and reload your browser.
 
 ### By hand
