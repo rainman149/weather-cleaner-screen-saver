@@ -1,13 +1,13 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Weather Cleaner screen saver demo</title>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Weather Cleaner Screen Saver demo</title>
 <style>body{margin:0;padding:24px;min-height:100vh;box-sizing:border-box;background:#eef1f5;color:#1c1b22;font:16px system-ui,sans-serif;--primary-color:#0b6bcb;--secondary-text-color:#555}#slot ha-card{background:#fff;border-radius:12px}#slot{max-width:760px}.b{font:inherit;padding:14px 20px;margin:16px 8px 0 0}</style></head>
 <body>
 <h1>Pretend dashboard</h1>
 <button class="b" id="tap">Taps that got through: 0</button><button class="b" id="open">Open a dialog</button><button class="b" id="ring">Ring the doorbell</button>
 <div id="slot" style="margin-top:24px"></div>
 <dialog id="dlg">A Home Assistant dialog left open</dialog>
-<script src="../dist/weather-cleaner-card.js"></script>
+<script src="../dist/weather-cleaner-screen-saver.js"></script>
 <script>
 /* A tiny stand-in for Home Assistant. ?after=0.05 sets the wait in minutes. */
 customElements.define('ha-card',class extends HTMLElement{});

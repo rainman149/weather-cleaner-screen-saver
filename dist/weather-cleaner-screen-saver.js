@@ -1,4 +1,4 @@
-/* Weather Cleaner for Home Assistant: a screen saver, and a card
+/* Weather Cleaner Screen Saver for Home Assistant
    Live rain, snow and wind over a sky that follows the sun, and a little person who tidies it all up.
    Plain JavaScript with no build step: this file is both the source and what Home Assistant loads. */
 (() => {
@@ -792,6 +792,6 @@ if(!customElements.get('weather-cleaner-card')){
     /* Options for create(), following the setup card on a dashboard. Null if there is no setup card there. */
     settings:async(hass,dashboard)=>{const c=await readSetup(hass,dashboard);return c&&sceneOptions(Object.assign({},c,Saver.own()))},
     start:()=>Saver.config?Saver.start(Saver.config):Saver.refresh().then(c=>c&&Saver.start(c)),stop:()=>Saver.stop()};
-  console.info(`Weather Cleaner Card ${VERSION}`);
+  console.info(`Weather Cleaner Screen Saver ${VERSION}`);
 }
 })();

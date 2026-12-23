@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Weather Cleaner Card demo</title>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Weather Cleaner Screen Saver scenes</title>
 <style>body{margin:0;background:#1c1b22;color:#fff;font:16px system-ui,sans-serif}#stage{height:75vh}form{display:flex;flex-wrap:wrap;gap:12px;padding:16px}label{display:grid;gap:4px}select,input{font:inherit;padding:8px}</style></head>
 <body>
 <div id="stage"></div>
@@ -8,10 +8,10 @@
   <label>Condition<select name="state"></select></label>
   <label>Wind (mph)<input name="wind" type="number" value="6" min="0" max="90"></label>
   <label>Sun height<select name="sun"><option value="30">Day</option><option value="3">Dusk</option><option value="-20">Night</option></select></label>
-  <label>Demo<select name="demo"><option>off</option><option>cycle</option><option>rain</option><option>pour</option><option>snow</option><option>sleet</option><option>wind</option></select></label>
+  <label>Demo<select name="demo"><option>off</option><option>cycle</option><option>rain</option><option>pour</option><option>snow</option><option>sleet</option><option>wind</option><option>sun</option><option>polish</option><option>stars</option></select></label>
   <label>Cards<select name="cards"><option value="">None</option><option value="3">Three</option></select></label>
 </form>
-<script src="../dist/weather-cleaner-card.js"></script>
+<script src="../dist/weather-cleaner-screen-saver.js"></script>
 <script>
 /* A tiny stand-in for Home Assistant, so the card can be worked on without one. */
 if(!customElements.get('ha-card'))customElements.define('ha-card',class extends HTMLElement{});

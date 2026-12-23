@@ -1,4 +1,4 @@
-# Weather Cleaner
+# Weather Cleaner Screen Saver
 
 A screen saver for Home Assistant that turns your weather into a live scene, with a little person who comes along and tidies it up.
 
@@ -9,17 +9,20 @@ Leave a tablet alone for a few minutes and it fades in over whatever dashboard i
 | Snow | Wind |
 | --- | --- |
 | ![Shovelling snow](images/snow.png) | ![Blowing leaves away](images/wind.png) |
+| **Sunny** | **Clear night** |
+| ![Sunbathing in a deckchair](images/sunny.png) | ![Watching a shooting star](images/night.png) |
 
 - **Rain** runs down misted glass until someone in a yellow raincoat squeegees it clear.
 - **Snow** builds into drifts until they get shovelled.
 - **Wind** brings leaves, and a leaf blower. Rain and wind together give you both.
+- **Dry days** are for sunbathing in a deckchair, polishing the screen or stargazing.
 - **Eight cleaners** to choose from, or a random one each visit.
 - The sky follows the sun: dawn, day, dusk and night.
-- It eases off by itself on slower tablets, and stops completely in calm weather.
+- It eases off by itself on slower tablets, and rests between visits in calm weather.
 
 It is one JavaScript file with no other cards or libraries needed, and it makes no network requests of its own.
 
-> **Early version.** It is still being developed and tested.
+> **A hobby project.** It is shared as it is, in the hope that others enjoy it. Reports and ideas are welcome, but fixes come when there is time for them.
 
 ## Install
 
@@ -27,12 +30,12 @@ It is one JavaScript file with no other cards or libraries needed, and it makes 
 
 1. In HACS, open the three-dot menu and choose **Custom repositories**.
 2. Add this repository's address with the type **Dashboard**.
-3. Install **Weather Cleaner** and reload your browser.
+3. Install **Weather Cleaner Screen Saver** and reload your browser.
 
 ### By hand
 
-1. Copy `dist/weather-cleaner-card.js` into `config/www/`.
-2. In **Settings > Dashboards > three-dot menu > Resources**, add `/local/weather-cleaner-card.js` as a **JavaScript module**.
+1. Copy `dist/weather-cleaner-screen-saver.js` into `config/www/`.
+2. In **Settings > Dashboards > three-dot menu > Resources**, add `/local/weather-cleaner-screen-saver.js` as a **JavaScript module**.
 3. Reload your browser.
 
 ## Set up the screen saver
@@ -102,12 +105,13 @@ height: 100vh
 | `show_date` | `true` | Show the date |
 | `show_weather` | `true` | Show the temperature and condition |
 | `cleaner` | `true` | Show the little person |
+| `dry` | `true` | Let them visit when there is nothing to clean |
 | `visit_min` | `5` | Shortest time between visits, in minutes |
 | `visit_max` | `10` | Longest time between visits, in minutes |
 | `intensity` | `1` | Amount of weather, from `0.3` to `2` |
 | `wind_threshold` | 20 mph | Wind speed that brings leaves, in your weather entity's own unit |
 | `sun_entity` | `sun.sun` | Used for the time of day |
-| `demo` | `off` | Show a scene whatever the weather: `cycle`, `rain`, `pour`, `snow`, `sleet` or `wind` |
+| `demo` | `off` | Show a scene whatever the weather: `cycle`, `rain`, `pour`, `snow`, `sleet`, `wind`, `sun`, `polish` or `stars` |
 | `show_fps` | `false` | Show the measured speed, for testing a device |
 
 ### Who comes to clean
@@ -145,7 +149,7 @@ The first visit comes sooner than the rest, between half of `visit_min` and `vis
 const options = await WeatherCleaner.settings(hass, 'my-dashboard'); // follow the setup card on that dashboard, or null
 const scene = WeatherCleaner.create(options || {});
 scene.attach(wrapper, content);            // weather goes behind and in front of content
-scene.set('snowy', 12, 'mph');             // call when the weather changes
+scene.set('snowy', 12, 'mph', false);      // condition, wind and unit, and whether it is night
 scene.stop();                              // call when your card is removed
 ```
 
@@ -156,7 +160,11 @@ scene.stop();                              // call when your card is removed
 
 ## Developing
 
-There is no build step. `dist/weather-cleaner-card.js` is the source.
+There is no build step. `dist/weather-cleaner-screen-saver.js` is the source.
 
 - Open `demo/index.html` in a browser to try every kind of weather, or `demo/screensaver.html` for the screen saver. Neither needs Home Assistant.
 - Run `python tests/smoke.py` to check them all. The top of that file says what to install.
+
+## Licence
+
+[MIT](LICENSE)
