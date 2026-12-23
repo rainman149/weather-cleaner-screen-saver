@@ -2,7 +2,7 @@
    Live rain, snow and wind over a sky that follows the sun, and a little person who tidies it all up.
    Plain JavaScript with no build step: this file is both the source and what Home Assistant loads. */
 (() => {
-const VERSION='0.4.0';
+const VERSION='0.5.0';
 if(!CanvasRenderingContext2D.prototype.roundRect)CanvasRenderingContext2D.prototype.roundRect=function(x,y,w,h,r){r=Math.min(r,w/2,h/2);this.moveTo(x+r,y);this.arcTo(x+w,y,x+w,y+h,r);this.arcTo(x+w,y+h,x,y+h,r);this.arcTo(x,y+h,x,y,r);this.arcTo(x,y,x+w,y,r);this.closePath()};
 const H=800,F=790,TAU=Math.PI*2,rnd=(a,b)=>a+Math.random()*(b-a),lerp=(a,b,t)=>a+(b-a)*Math.min(1,t),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 /* Home Assistant weather conditions that bring a scene. Windy ones are handled in set(). */
@@ -349,7 +349,7 @@ const SKY={
 /* Sizes are in --u, one 800th of the card's height, so the layout scales with the card. */
 const CSS=`
 :host{display:block;height:100%}
-ha-card{display:block;position:relative;overflow:hidden;height:100%;min-height:300px;border:0;border-radius:var(--ha-card-border-radius,12px);color:#fff;isolation:isolate}
+ha-card{display:block;position:relative;overflow:hidden;height:100%;min-height:var(--wc-min-height,300px);border:0;border-radius:var(--ha-card-border-radius,12px);color:#fff;isolation:isolate}
 .bg,.layer{position:absolute;inset:0}
 .star{position:absolute;border-radius:50%;background:#fff;animation:tw 3.2s ease-in-out infinite}
 @keyframes tw{0%,100%{opacity:.25}50%{opacity:1}}
@@ -486,18 +486,22 @@ class WeatherCleanerCard extends HTMLElement{
 const SETUP='weather-cleaner-screensaver',STORE='weather-cleaner-screensaver';
 /* The setup card's settings, read from the dashboard it is on, or null if it is not there. */
 async function readSetup(hass,dashboard){
-  const page=await hass.callWS({type:'lovelace/config',url_path:dashboard}),find=x=>{
-    if(!x||typeof x!=='object')return null;if(x.type==='custom:'+SETUP)return x;
-    for(const v of Object.values(x)){const hit=find(v);if(hit)return hit}return null};
-  return find(page);
+  return findSetup(await hass.callWS({type:'lovelace/config',url_path:dashboard}));
+}
+function findSetup(x){
+  if(!x||typeof x!=='object')return null;if(x.type==='custom:'+SETUP)return x;
+  for(const v of Object.values(x)){const hit=findSetup(v);if(hit)return hit}return null;
 }
 const Saver={
   view:null,config:null,last:Date.now(),
   ha(){const el=document.querySelector('home-assistant');return el&&el.hass},
   read(){try{return JSON.parse(localStorage.getItem(STORE))||{}}catch(e){return{}}},
   write(v){try{localStorage.setItem(STORE,JSON.stringify(v));return true}catch(e){return false}},
+  /* Settings that belong to this device only. */
+  own(){try{return JSON.parse(localStorage.getItem(STORE+'-own'))||{}}catch(e){return{}}},
+  setOwn(v){try{localStorage.setItem(STORE+'-own',JSON.stringify(v));return true}catch(e){return false}},
   isOn(){return !!this.read().on},
-  turnOn(config){const page=location.pathname.split('/')[1];this.last=Date.now();this.config=config;return this.write({on:true,dashboard:page==='lovelace'?null:page,config})},
+  turnOn(config){const page=location.pathname.split('/')[1];this.last=Date.now();this.config=null;return this.write({on:true,dashboard:page==='lovelace'?null:page,config})},
   turnOff(){this.config=null;this.write({on:false})},
 
   /* Reads the settings again from the dashboard. If the setup card has gone, the screen saver switches itself off. */
@@ -507,7 +511,7 @@ const Saver={
       saved.config=await readSetup(hass,saved.dashboard);if(!saved.config){this.turnOff();return null}
       this.write(saved);
     }catch(e){if(e&&e.code==='config_not_found'){this.turnOff();return null}/* offline or no access: carry on with the last known settings */}
-    return this.config=saved.config;
+    return this.config=Object.assign({},saved.config,this.own());
   },
 
   /* A doorbell or similar: on, ringing, or an event entity that has just fired. */
@@ -558,7 +562,57 @@ const Saver={
   }
 };
 
-/* The card that holds the screen saver's settings and switches it on for the device you are looking at. */
+/* ================= the settings page =================
+   One card with everything on it. Shared settings are saved in the dashboard itself, so only admins can change them.
+   Settings "just for this device" are kept in the browser and win over the shared ones. */
+const UI={scope:'all',scene:'rain',more:false}; /* survives the card being rebuilt after each save */
+const CHOICES={
+  start_after:['Starts after',[[1,'1 min'],[2,'2 min'],[5,'5 min'],[10,'10 min'],[15,'15 min'],[30,'30 min']]],
+  visits:['Someone visits',[[[2,4],'Often'],[[5,10],'Normally'],[[15,30],'Rarely']]],
+  intensity:['Amount of weather',[[.5,'Light'],[1,'Normal'],[1.6,'Heavy']]]};
+const SWITCHES={cleaner:'Someone comes to clean',seasonal:'Seasonal guests',show_clock:'Clock',show_date:'Date',show_weather:'Temperature'};
+const PAINTS={skin:['Skin','#f7c9a0'],hair:['Hair','#b5531f'],raincoat:['Raincoat','#ffc61a'],winter_coat:['Winter coat','#d63d3d'],jumper:['Jumper','#2c8f94']};
+const SETUP_CSS=`
+ha-card{display:block;padding:16px;color:var(--primary-text-color);container-type:inline-size}
+.live{--ha-card-border-radius:12px;--wc-min-height:0;aspect-ratio:16/9;display:block;border-radius:12px;overflow:hidden}
+h3{font-size:16px;font-weight:500;margin:24px 0 10px}p{margin:6px 0 0;color:var(--secondary-text-color);line-height:1.45;font-size:14px}
+button,select,input{font:inherit;color:inherit}button{cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.row.gap{margin-top:12px}
+.chip{min-height:44px;padding:6px 16px;border-radius:22px;border:1px solid var(--divider-color);background:none}
+.chip[aria-pressed=true]{background:var(--primary-color);border-color:var(--primary-color);color:var(--text-primary-color,#fff)}
+.chip:disabled{opacity:.45;cursor:default}
+.scope{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:26px;background:var(--secondary-background-color)}
+.scope .chip{border-color:transparent}.scope+.row{margin-top:10px;justify-content:space-between}.scope+.row p{margin:0;flex:1 1 240px}
+.who{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:8px}
+.who button{padding:5px 5px 8px;border-radius:14px;border:2px solid var(--divider-color);background:none;font-size:14px;line-height:1.2}
+.who button[aria-pressed=true]{border-color:var(--primary-color);background:color-mix(in srgb,var(--primary-color) 16%,transparent)}
+.who img{display:block;width:100%;border-radius:9px;margin-bottom:6px}
+.field{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:12px 0;border-top:1px solid var(--divider-color)}
+@container(min-width:560px){.field{grid-template-columns:170px minmax(0,1fr);align-items:center}.who{grid-template-columns:repeat(5,minmax(0,1fr))}.who img{max-width:104px;margin:0 auto 6px}}
+.switch{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;border-top:1px solid var(--divider-color);cursor:pointer}
+.switch input{appearance:none;-webkit-appearance:none;margin:0;flex:none;width:46px;height:26px;border-radius:13px;background:var(--disabled-text-color,#888);position:relative;cursor:pointer;transition:background .15s}
+.switch input::after{content:'';position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s}
+.switch input:checked{background:var(--primary-color)}.switch input:checked::after{transform:translateX(20px)}
+.device{margin-top:16px;padding:4px 14px 12px;border-radius:12px;background:var(--secondary-background-color)}.device .switch{border:0;font-weight:500}
+details{margin-top:20px;border-top:1px solid var(--divider-color)}summary{min-height:48px;display:flex;align-items:center;cursor:pointer;font-weight:500}summary::before{content:'›';width:20px;font-size:22px;transition:transform .15s}details[open] summary::before{transform:rotate(90deg) translate(2px,4px)}
+.box{min-height:44px;padding:6px 12px;border-radius:10px;border:1px solid var(--divider-color);background:var(--card-background-color,transparent);max-width:100%;min-width:0}
+.paint{display:flex;align-items:center;gap:8px;margin-right:8px}.paint input{width:44px;height:44px;padding:3px;border:1px solid var(--divider-color);border-radius:10px;background:none}
+.said{position:sticky;bottom:12px;width:fit-content;max-width:100%;margin:14px auto 0;padding:10px 18px;border-radius:22px;background:var(--primary-text-color);color:var(--card-background-color,#111)}.said:empty{display:none}#wind{width:96px}[hidden]{display:none!important}`;
+
+/* The dashboard that is open, so a save goes through Home Assistant's own editor and it does not ask for a refresh. */
+function openDashboard(){
+  const deep=(el,want,n=0)=>{if(!el||n>9)return null;for(const c of[...(el.shadowRoot?el.shadowRoot.children:[]),...el.children]){if(c.localName===want)return c;if(/^(home-assistant-main|ha-drawer|partial-panel-resolver|ha-panel-lovelace|app-drawer-layout)$/.test(c.localName)){const hit=deep(c,want,n+1);if(hit)return hit}}return null};
+  const root=deep(document.querySelector('home-assistant'),'hui-root');return root&&root.lovelace;
+}
+async function saveSetup(hass,dashboard,patch){
+  const page=JSON.parse(JSON.stringify(await hass.callWS({type:'lovelace/config',url_path:dashboard,force:true}))),card=findSetup(page);
+  if(!card)throw new Error('The settings card is not on this dashboard any more.');
+  for(const[k,v]of Object.entries(patch))if(v===undefined)delete card[k];else card[k]=v;
+  const open=openDashboard();
+  if(open&&open.saveConfig&&(open.urlPath||null)===dashboard)await open.saveConfig(page);else await hass.callWS({type:'lovelace/config/save',url_path:dashboard,config:page});
+}
+
 class WeatherCleanerSetup extends HTMLElement{
   static getStubConfig(hass){return{entity:WeatherCleanerCard.getStubConfig(hass).entity,start_after:5}}
   static getConfigForm(){
@@ -567,28 +621,116 @@ class WeatherCleanerSetup extends HTMLElement{
       computeLabel:s=>({start_after:'Start after no touch for',wake_entities:'Close when one of these goes off'}[s.name]||label(s)),
       computeHelper:s=>({wake_entities:'For example a doorbell sensor.'}[s.name]||help(s))};
   }
-  constructor(){super();this.attachShadow({mode:'open'})}
+  constructor(){super();this.attachShadow({mode:'open'});this._patch={}}
   setConfig(config){
     if(config&&config.start_after!=null&&!(Number(config.start_after)>0))throw new Error('"start_after" must be a number of minutes above 0');
     document.createElement('weather-cleaner-card').setConfig(config); /* same checks as the card */
-    this._config=config;this._draw();
+    this._config=config;if(!this._live)this._build();this._sync();
   }
-  set hass(h){this._hass=h}
-  getCardSize(){return 3}
-  getGridOptions(){return{columns:12,min_columns:6}}
-  _draw(note){
-    const on=Saver.isOn(),mins=Number(this._config.start_after)||5;
-    this.shadowRoot.innerHTML=`<style>
-      ha-card{display:block;padding:16px;color:var(--primary-text-color)}
-      b{display:block;font-size:18px;font-weight:500}p{margin:6px 0 16px;color:var(--secondary-text-color);line-height:1.45}
-      div{display:flex;flex-wrap:wrap;gap:8px}
-      button{font:inherit;min-height:44px;padding:8px 18px;border-radius:22px;cursor:pointer;border:1px solid var(--primary-color);background:none;color:var(--primary-color)}
-      button.main{background:var(--primary-color);color:var(--text-primary-color,#fff)}
-    </style><ha-card><b>Weather screen saver</b><p role="status"></p><div><button id="on" class="${on?'':'main'}">${on?'Turn off on this device':'Use on this device'}</button><button id="try">Preview</button></div></ha-card>`;
-    const $=i=>this.shadowRoot.getElementById(i);
-    this.shadowRoot.querySelector('p').textContent=note||(on?`On for this device. Starts after ${mins} minute${mins===1?'':'s'} without a touch, over any dashboard.`:'Off for this device. Other devices keep their own setting.');
-    $('on').onclick=()=>{const ok=on?(Saver.turnOff(),true):Saver.turnOn(this._config);this._draw(ok?'':'This browser is not letting the setting be saved.')};
-    $('try').onclick=()=>Saver.start(this._config);
+  set hass(h){const first=!this._hass;this._hass=h;if(this._live)this._live.hass=h;if(first&&this._live)this._sync()}
+  getCardSize(){return 14}
+  getGridOptions(){return{columns:'full',min_columns:6}}
+
+  _admin(){return !this._hass||!this._hass.user||this._hass.user.is_admin}
+  _scope(){return this._admin()?UI.scope:'this'}
+  /* What the controls show: the shared settings, or those with this device's own on top. */
+  _values(){return Object.assign({},DEFAULTS,{start_after:5},this._config,this._scope()==='this'?Saver.own():{})}
+
+  _build(){
+    const chips=(k,list)=>list.map(([v,l],i)=>`<button class="chip" data-k="${k}" data-i="${i}">${l}</button>`).join(''),faces=(k,list)=>list.map(n=>`<button data-${k}="${n}"><img alt="" src="${picture(n)}">${NAMES[n]||'Random'}</button>`).join('');
+    this.shadowRoot.innerHTML=`<style>${SETUP_CSS}</style><ha-card>
+      <div class="live"></div>
+      <div class="row gap" role="group" aria-label="Try a scene">${[['rain','Rain'],['snow','Snow'],['wind','Wind'],['off','Real weather']].map(([v,l])=>`<button class="chip" data-scene="${v}">${l}</button>`).join('')}<button class="chip" id="full">Full screen</button></div>
+      <div class="device"><label class="switch"><span>Screen saver on this device</span><input type="checkbox" id="on"></label><p id="state"></p></div>
+      <h3>Change settings for</h3>
+      <div class="scope" role="group" aria-label="Which devices"><button class="chip" data-scope="all">All devices</button><button class="chip" data-scope="this">Just this device</button></div>
+      <div class="row"><p id="note"></p><button class="chip" id="forget">Go back to shared settings</button></div>
+      <h3>Who comes to clean</h3>
+      <div class="who" role="group" aria-label="Character">${faces('who',[...Object.keys(NAMES),'random'])}</div>
+      <div id="mix"><h3>Random picks from</h3><div class="row">${Object.entries(NAMES).map(([k,l])=>`<button class="chip" data-mix="${k}">${l}</button>`).join('')}</div></div>
+      <h3>How it behaves</h3>
+      ${Object.entries(CHOICES).map(([k,[l,list]])=>`<div class="field"><span>${l}</span><div class="row" role="group" aria-label="${l}">${chips(k,list)}<span data-custom="${k}"></span></div></div>`).join('')}
+      ${Object.entries(SWITCHES).map(([k,l])=>`<label class="switch"><span>${l}</span><input type="checkbox" data-flag="${k}"></label>`).join('')}
+      <details><summary>More settings</summary>
+        <div class="field"><label for="entity">Weather from</label><select class="box" id="entity"></select></div>
+        <div class="field"><label for="wind">Leaves blow from</label><div class="row"><input class="box" id="wind" type="number" min="1" max="200" placeholder="20"><span id="unit"></span></div></div>
+        <div class="field"><label for="wake">Close when this goes off</label><div class="row" id="wakes"></div><span></span><input class="box" id="wake" list="wakelist" placeholder="Add a doorbell or sensor"><datalist id="wakelist"></datalist></div>
+        <div class="field"><span>Little person’s colours</span><div class="row">${Object.entries(PAINTS).map(([k,[l]])=>`<label class="paint"><input type="color" data-paint="${k}">${l}</label>`).join('')}<button class="chip" id="plain">Reset colours</button></div></div>
+        <label class="switch"><span>Show the speed, for testing a device</span><input type="checkbox" data-flag="show_fps"></label>
+      </details>
+      <p class="said" role="status"></p></ha-card>`;
+    const root=this.shadowRoot,$=i=>root.getElementById(i);
+    this._live=document.createElement('weather-cleaner-card');
+    root.querySelector('ha-card').onclick=e=>{
+      const b=e.target.closest('button');if(!b)return;const d=b.dataset,v=this._values();
+      if(d.scene){UI.scene=d.scene;this._sync()}
+      else if(d.scope){UI.scope=d.scope;this._sync()}
+      else if(d.who)this._change({character:d.who},true);
+      else if(d.mix){const now=v.random_from&&v.random_from.length?v.random_from:EVERYDAY,next=now.includes(d.mix)?now.filter(n=>n!==d.mix):[...now,d.mix];if(next.length)this._change({random_from:next},true);else this._say('Random needs at least one character.')}
+      else if(d.k){const pick=CHOICES[d.k][1][d.i][0];this._change(d.k==='visits'?{visit_min:pick[0],visit_max:pick[1]}:{[d.k]:pick})}
+      else if(d.wake)this._change({wake_entities:[].concat(v.wake_entities||[]).filter(x=>x!==d.wake)});
+      else if(b.id==='full')Saver.start(Object.assign({},this._config,Saver.own(),this._values(),{demo:UI.scene}));
+      else if(b.id==='forget'){Saver.setOwn({});this._sync();this._say('This device follows the shared settings again.')}
+      else if(b.id==='plain')this._change(Object.fromEntries(Object.keys(PAINTS).map(k=>[k,undefined])),true);
+    };
+    root.querySelector('ha-card').onchange=e=>{
+      const t=e.target,d=t.dataset;
+      if(t.id==='on'){const ok=t.checked?Saver.turnOn(this._config):(Saver.turnOff(),true);this._sync();this._say(ok?'':'This browser is not letting the setting be saved.')}
+      else if(d.flag)this._change({[d.flag]:t.checked});
+      else if(d.paint)this._change({[d.paint]:t.value},true);
+      else if(t.id==='entity')this._change({entity:t.value});
+      else if(t.id==='wind')this._change({wind_threshold:Number(t.value)>0?Number(t.value):undefined});
+      else if(t.id==='wake'){const id=t.value.trim(),had=[].concat(this._values().wake_entities||[]);if(this._hass&&this._hass.states[id]&&!had.includes(id)){t.value='';this._change({wake_entities:[...had,id]})}else if(id)this._say(`${id} was not found.`)}
+    };
+    root.querySelector('details').ontoggle=e=>{UI.more=e.target.open};
+    root.querySelector('details').open=UI.more;
+  }
+
+  _say(text){this.shadowRoot.querySelector('.said').textContent=text||'';clearTimeout(this._hush);if(/^Saved|^This device/.test(text))this._hush=setTimeout(()=>this._say(''),4000)}
+
+  _change(patch,visit){
+    if(this._scope()==='this'){
+      const own=Object.assign({},Saver.own(),patch);for(const k of Object.keys(own))if(own[k]===undefined)delete own[k];
+      this._sync.call(this,this._say(Saver.setOwn(own)?'Saved for this device.':'This browser is not letting the setting be saved.'));
+    }else{
+      this._config=Object.assign({},this._config,patch);for(const k of Object.keys(patch))if(patch[k]===undefined)delete this._config[k];
+      Object.assign(this._patch,patch);this._say('Saving…');clearTimeout(this._wait);this._wait=setTimeout(()=>this._save(),900);this._sync();
+    }
+    Saver.config=null;if(visit&&this._live._scene)this._live._scene.send();
+  }
+  async _save(){
+    const patch=this._patch,page=location.pathname.split('/')[1];this._patch={};
+    try{await(this._saving=(this._saving||Promise.resolve()).catch(()=>{}).then(()=>saveSetup(this._hass,page==='lovelace'?null:page,patch)));this._say('Saved for all devices.')}
+    catch(e){this._patch=Object.assign(patch,this._patch);this._say(`Home Assistant did not save that: ${e&&e.message||'unknown reason'}`)}
+  }
+
+  _sync(){
+    const root=this.shadowRoot,$=i=>root.getElementById(i),v=this._values(),scope=this._scope(),own=Saver.own(),on=Saver.isOn(),mine=Object.keys(own).length,h=this._hass;
+    const press=(sel,test)=>root.querySelectorAll(sel).forEach(b=>b.setAttribute('aria-pressed',!!test(b.dataset)));
+    press('[data-scene]',d=>d.scene===UI.scene);press('[data-scope]',d=>d.scope===scope);press('[data-who]',d=>d.who===v.character);
+    root.querySelector('[data-scope=all]').disabled=!this._admin();
+    const mix=v.random_from&&v.random_from.length?v.random_from:EVERYDAY;press('[data-mix]',d=>mix.includes(d.mix));$('mix').hidden=v.character!=='random';
+    for(const[k,[,list]]of Object.entries(CHOICES)){
+      const now=k==='visits'?[Number(v.visit_min),Number(v.visit_max)]:Number(v[k]),hit=list.findIndex(([x])=>String(x)===String(now));
+      press(`[data-k=${k}]`,d=>Number(d.i)===hit);root.querySelector(`[data-custom=${k}]`).textContent=k==='visits'?`every ${now[0]} to ${now[1]} minutes`:hit<0?(k==='start_after'?`${now} min`:String(now)):'';
+    }
+    root.querySelectorAll('[data-flag]').forEach(x=>{x.checked=!!v[x.dataset.flag]});
+    root.querySelectorAll('[data-paint]').forEach(x=>{x.value=colour(v[x.dataset.paint],PAINTS[x.dataset.paint][1])});
+    $('on').checked=on;const t=Number(scope==='this'?v.start_after:own.start_after||v.start_after);
+    $('state').textContent=on?`Covers any dashboard here after ${t} minute${t===1?'':'s'} without a touch.`:'Off here. Leave it off if a kiosk app already starts a screen saver.';
+    $('note').textContent=!this._admin()?'Only an admin can change the settings for all devices.':scope==='this'?(mine?'This device has its own settings on top of the shared ones.':'Anything you change now stays on this device.'):mine?'This device has some settings of its own, which win over these.':'';
+    $('note').parentNode.hidden=!$('note').textContent;$('forget').hidden=!mine;
+    if(h){
+      const name=id=>((h.states[id]||{}).attributes||{}).friendly_name||id,put=(el,list)=>{const key=list.join();if(el._key===key)return;el._key=key;el.replaceChildren(...list.map(id=>{const o=document.createElement('option');o.value=id;o.textContent=name(id);return o}))};
+      put($('entity'),[...new Set([v.entity,...Object.keys(h.states).filter(x=>x.startsWith('weather.'))])]);$('entity').value=v.entity;
+      put($('wakelist'),Object.keys(h.states).filter(x=>/^(binary_sensor|event|input_boolean)\./.test(x)));
+      const unit=h.states[v.entity]&&h.states[v.entity].attributes.wind_speed_unit||'';$('unit').textContent=unit;$('wind').placeholder=Math.round(20/({'km/h':.6214,'m/s':2.237,kn:1.151,'ft/s':.6818}[unit]||1));
+      $('wakes').replaceChildren(...[].concat(v.wake_entities||[]).map(id=>{const b=document.createElement('button');b.className='chip';b.dataset.wake=id;b.textContent=name(id)+'  ✕';b.setAttribute('aria-label','Remove '+name(id));return b}));
+    }
+    $('wind').value=v.wind_threshold||'';
+    const look=Object.assign({},v,{height:'100%',demo:UI.scene,cards:undefined}),key=JSON.stringify(look);
+    if(key!==this._look){this._look=key;this._live.setConfig(look);if(h)this._live.hass=h}
+    if(!this._live.isConnected)root.querySelector('.live').appendChild(this._live);
   }
 }
 
@@ -600,7 +742,7 @@ if(!customElements.get('weather-cleaner-card')){
   /* For other custom cards that want the weather over their own content. */
   window.WeatherCleaner={create,version:VERSION,names:NAMES,portrait,guest,
     /* Options for create(), following the setup card on a dashboard. Null if there is no setup card there. */
-    settings:async(hass,dashboard)=>{const c=await readSetup(hass,dashboard);return c&&sceneOptions(c)},
+    settings:async(hass,dashboard)=>{const c=await readSetup(hass,dashboard);return c&&sceneOptions(Object.assign({},c,Saver.own()))},
     start:()=>Saver.config?Saver.start(Saver.config):Saver.refresh().then(c=>c&&Saver.start(c)),stop:()=>Saver.stop()};
   console.info(`Weather Cleaner Card ${VERSION}`);
 }

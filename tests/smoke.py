@@ -109,9 +109,31 @@ def screensaver(browser, errors):
     assert not showing() and not page.evaluate("() => JSON.parse(localStorage['weather-cleaner-screensaver']).on")
     print("ok  switches off when the setup card is deleted")
 
-    page.reload(); page.tap("weather-cleaner-screensaver #try"); wait(900); assert showing()
+    page.reload(); page.tap("weather-cleaner-screensaver #full"); wait(900); assert showing()
     page.mouse.click(300, 300); wait(900); assert not showing()
     print("ok  preview")
+
+    # the settings page: for all devices it saves to the dashboard, for one device it stays in the browser
+    page.reload(); page.wait_for_timeout(300)
+    stored = lambda: page.evaluate("() => demo.page.views[0].sections[0].cards[0]")
+    own = lambda: page.evaluate("() => JSON.parse(localStorage['weather-cleaner-screensaver-own'] || '{}')")
+    q = lambda s: page.locator("weather-cleaner-screensaver " + s)
+    q("[data-who=fox]").click(); q("[data-k=visits][data-i='2']").click(); q("[data-flag=seasonal]").uncheck(); wait(1600)
+    s = stored()
+    assert (s["character"], s["visit_min"], s["visit_max"], s["seasonal"]) == ("fox", 15, 30, False), s
+    assert s["wake_entities"] == ["binary_sensor.doorbell"] and own() == {}
+    q("[data-scope=this]").click(); q("[data-who=bear]").click(); wait(1200)
+    assert own() == {"character": "bear"} and stored()["character"] == "fox"
+    used = page.evaluate("() => WeatherCleaner.settings(document.querySelector('home-assistant').hass, 'x')")
+    assert used["character"] == "bear" and used["visits"] == [15, 30], used
+    q("#forget").click(); assert own() == {}
+    print("ok  settings for all devices and for one device")
+
+    page.evaluate("() => { demo.admin = false; set('off'); const s = document.querySelector('weather-cleaner-screensaver'); s.hass = document.querySelector('home-assistant').hass; s._sync() }")
+    assert q("[data-scope=all]").is_disabled()
+    q("[data-who=robot]").click(); wait(1200)
+    assert own() == {"character": "robot"} and stored()["character"] == "fox", "someone who is not an admin changed the shared settings"
+    print("ok  only admins change shared settings")
     context.close()
 
 def main():
