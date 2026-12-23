@@ -166,7 +166,7 @@ function create(options){
 const o=Object.assign({cleaner:true,character:'person',random_from:EVERYDAY,seasonal:true,visits:[5,10],intensity:1,wind:null,demo:false,fps:false},options),DEMO=!!o.demo;
 const later=()=>DEMO?14:rnd(o.visits[0],o.visits[1])*60;
 const still=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches);
-let W=1280,scene='none',gust=false,mph=0,T=0,since=0,calm=0,next=DEMO?6:rnd(o.visits[0]/2,o.visits[0])*60,turn=0,level=0,host=null,raf=0,last=0,slow=0,fps=0,demoI=-1,demoT=99,seen=true;
+let W=1280,scene='none',gust=false,mph=0,T=0,since=0,calm=0,next=DEMO?6:rnd(o.visits[0]/2,o.visits[0])*60,turn=Math.random()*2|0,level=0,host=null,raf=0,last=0,slow=0,fps=0,demoI=-1,demoT=99,seen=true;
 const back=cv(8,8),front=cv(8,8),B=back.getContext('2d'),C=front.getContext('2d'),mist=cv(320,200),M=mist.getContext('2d');
 back.style.cssText=front.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
 const wet=()=>scene==='rain'||scene==='pour',sleet=()=>scene==='sleet',snowy=()=>scene==='snow'||sleet(),windy=()=>gust&&!snowy(),amount=()=>LEVELS[level][1]*o.intensity;
@@ -193,12 +193,12 @@ function reset(){
 /* ---------- the cleaner ---------- */
 const P={on:false,who:'person',k:'',x:0,ph:0,t:0,mode:'',bx:0,by:0,py:0,a:1,lean:0,wave:0,load:0};
 let was='';
-function pick(){
-  const g=o.seasonal&&!DEMO&&guest(new Date());if(g&&turn%2===0)return g;
+function pick(jobs){
+  const g=o.seasonal&&!DEMO&&guest(new Date()),n=jobs>1?turn+(turn>>1):turn;if(g&&n%2===0)return g; /* with two jobs on, the guest gets a go at both */
   if(o.character!=='random')return o.character;
   const all=(o.random_from&&o.random_from.length?o.random_from:EVERYDAY).filter(n=>NAMES[n]),fresh=all.filter(n=>n!==was);return(fresh.length?fresh:all)[Math.random()*(fresh.length||all.length)|0]||'person';
 }
-function send(){if(!o.cleaner)return;const jobs=[wet()&&'wet',snowy()&&'snow',windy()&&'wind'].filter(Boolean);if(P.on||!jobs.length)return;Object.assign(P,{on:true,who:was=pick(),k:jobs[turn%jobs.length],x:-150,t:0,mode:'job',bx:0,by:300,py:300,a:.95,lean:0,wave:0,load:0})}
+function send(){if(!o.cleaner)return;const jobs=[wet()&&'wet',snowy()&&'snow',windy()&&'wind'].filter(Boolean);if(P.on||!jobs.length)return;Object.assign(P,{on:true,who:was=pick(jobs.length),k:jobs[turn%jobs.length],x:-150,t:0,mode:'job',bx:0,by:300,py:300,a:.95,lean:0,wave:0,load:0})}
 function stepP(dt){
   if(!P.on)return;P.t+=dt;let sp=0;const job=P.mode==='job';
   if(job){

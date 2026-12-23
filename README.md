@@ -13,6 +13,7 @@ Leave a tablet alone for a few minutes and it fades in over whatever dashboard i
 - **Rain** runs down misted glass until someone in a yellow raincoat squeegees it clear.
 - **Snow** builds into drifts until they get shovelled.
 - **Wind** brings leaves, and a leaf blower. Rain and wind together give you both.
+- **Eight cleaners** to choose from, or a random one each visit.
 - The sky follows the sun: dawn, day, dusk and night.
 - It eases off by itself on slower tablets, and stops completely in calm weather.
 
@@ -99,6 +100,31 @@ height: 100vh
 | `sun_entity` | `sun.sun` | Used for the time of day |
 | `demo` | `off` | Show a scene whatever the weather: `cycle`, `rain`, `pour`, `snow`, `sleet` or `wind` |
 | `show_fps` | `false` | Show the measured speed, for testing a device |
+
+### Who comes to clean
+
+![Little person, robot, penguin, fox, bear, Santa, Easter Bunny and ghost](images/characters.png)
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `character` | `person` | `person`, `robot`, `penguin`, `fox`, `bear`, `santa`, `bunny`, `ghost` or `random` |
+| `random_from` | the first five | Which characters `random` picks from |
+| `seasonal` | `true` | Seasonal guests take every other visit |
+| `skin`, `hair`, `raincoat`, `winter_coat`, `jumper` | | Colours for the little person, such as `"#ffc61a"` |
+
+The seasonal guests are Santa from 1 to 26 December, the Easter Bunny from a week before Easter to Easter Monday, and a ghost from 24 to 31 October. Demo mode leaves them out.
+
+```yaml
+type: custom:weather-cleaner-screensaver
+entity: weather.home
+character: random
+random_from:
+  - fox
+  - penguin
+  - robot
+```
+
+### Visits
 
 The first visit comes sooner than the rest, between half of `visit_min` and `visit_min`.
 

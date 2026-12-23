@@ -21,6 +21,33 @@ CASES = [  # name, condition, wind in mph, sun, should anything be painted
     ("windy", "windy", 0, 30, True), ("calm", "cloudy", 5, 30, False), ("sunny", "sunny", 5, 30, False), ("clear", "clear-night", 5, -20, False),
 ]
 
+def characters(page):
+    page.goto(PAGE + "?state=cloudy")
+    names = page.evaluate("Object.keys(WeatherCleaner.names)")
+    assert len(names) == 8, names
+    # every character in every outfit draws, and no two look the same
+    seen = page.evaluate("""() => Object.keys(WeatherCleaner.names).flatMap(n => ['wet', 'snow', 'wind'].map(j => {
+      const c = document.createElement('canvas'); c.width = 300; c.height = 320; const g = c.getContext('2d');
+      g.translate(20, -490); WeatherCleaner.portrait(g, n, j); return c.toDataURL() }))""")
+    assert len(set(seen)) == 24 and min(map(len, seen)) > 5000
+    for i, name in enumerate(names + ["random"]):
+        scene = ["rain", "snow", "wind"][i % 3]
+        page.evaluate("([c, d]) => { const x = document.querySelector('weather-cleaner-card'); x.setConfig({entity: 'weather.demo', height: '100%', character: c, demo: d}); x._scene.send() }", [name, scene])
+        page.wait_for_timeout(700)
+        assert sum(page.evaluate(PAINTED)) > 0, name
+    print("ok  every character")
+
+    days = {"2026-12-01": "santa", "2026-12-26": "santa", "2026-12-27": None, "2026-10-24": "ghost", "2026-10-31": "ghost", "2026-11-01": None,
+            "2026-04-05": "bunny", "2026-04-06": "bunny", "2026-04-07": None, "2027-03-21": "bunny", "2027-03-20": None, "2028-04-16": "bunny", "2026-07-01": None}
+    for day, who in days.items():
+        y, m, d = map(int, day.split("-"))
+        assert page.evaluate("([y, m, d]) => WeatherCleaner.guest(new Date(y, m - 1, d))", [y, m, d]) == who, day
+    print("ok  seasonal dates")
+
+    for bad in ["character:'dragon'", "random_from:['dragon']", "random_from:'fox'", "skin:'blue'"]:
+        assert page.evaluate("c => { try { document.createElement('weather-cleaner-card').setConfig((0,eval)('({entity:\"weather.x\",'+c+'})')); return false } catch (e) { return true } }", bad), bad
+    print("ok  wrong character settings are refused")
+
 def screensaver(browser, errors):
     saver = (ROOT / "demo" / "screensaver.html").as_uri() + "?after=0.05"  # starts after 3 seconds
     context = browser.new_context(viewport={"width": 1280, "height": 800}, has_touch=True)
@@ -120,6 +147,7 @@ def main():
             if OUT:
                 page.locator("weather-cleaner-card").screenshot(path=OUT / f"size-{w}x{h}.png")
         print("ok  screen sizes")
+        characters(page)
         screensaver(browser, errors)
         browser.close()
         assert not errors, errors
