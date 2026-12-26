@@ -149,7 +149,7 @@ random_from:
 
 ### Visits
 
-The first visit comes sooner than the rest, between half of `visit_min` and `visit_min`.
+Someone turns up 15 to 30 seconds after the screen saver starts. After that, visits are `visit_min` to `visit_max` minutes apart.
 
 ## Using the scene in your own card
 

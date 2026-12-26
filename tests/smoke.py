@@ -136,6 +136,34 @@ def screensaver(browser, errors):
     print("ok  only admins change shared settings")
     context.close()
 
+def visits(browser):
+    """Someone comes soon after every opening, and a new sky does not restart the wait."""
+    page = browser.new_page(viewport={"width": 640, "height": 400})
+    page.clock.install()
+    page.goto(f"{PAGE}?state=cloudy&visit=60")
+    page.evaluate("() => { const c = document.querySelector('weather-cleaner-card'); window.card = c; window.home = c.parentNode }")
+
+    def first(limit, every=None):
+        for t in range(1, limit + 1):
+            page.clock.run_for(1000)
+            if every and t % 5 == 0:
+                page.evaluate(every)
+            if sum(page.evaluate(PAINTED)) > 0:
+                return t
+
+    for _ in range(3):
+        page.evaluate("() => { card.remove() }")
+        page.clock.run_for(1000)
+        page.evaluate("() => { home.appendChild(card) }")
+        t = first(40)
+        assert t and t >= 10, f"first visit after {t} seconds"
+        page.clock.run_for(60000)
+    page.evaluate("() => { card.remove(); home.appendChild(card) }")
+    sky = "() => { const h = card.hass, w = h.states['weather.demo']; window.flip = !window.flip; card.hass = { ...h, states: { ...h.states, 'weather.demo': { ...w, state: flip ? 'partlycloudy' : 'cloudy' } } } }"
+    assert first(40, sky), "a changing sky keeps putting the visit off"
+    print("ok  someone comes soon after every opening")
+    page.close()
+
 def main():
     with sync_playwright() as p:
         browser = p.chromium.launch()
@@ -197,6 +225,7 @@ def main():
             if OUT:
                 page.locator("weather-cleaner-card").screenshot(path=OUT / f"size-{w}x{h}.png")
         print("ok  screen sizes")
+        visits(browser)
         characters(page)
         screensaver(browser, errors)
         browser.close()

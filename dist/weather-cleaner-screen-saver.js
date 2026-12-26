@@ -2,7 +2,7 @@
    Live rain, snow and wind over a sky that follows the sun, and a little person who tidies it all up.
    Plain JavaScript with no build step: this file is both the source and what Home Assistant loads. */
 (() => {
-const VERSION='0.6.0';
+const VERSION='0.6.1';
 if(!CanvasRenderingContext2D.prototype.roundRect)CanvasRenderingContext2D.prototype.roundRect=function(x,y,w,h,r){r=Math.min(r,w/2,h/2);this.moveTo(x+r,y);this.arcTo(x+w,y,x+w,y+h,r);this.arcTo(x+w,y+h,x,y+h,r);this.arcTo(x,y+h,x,y,r);this.arcTo(x,y,x+w,y,r);this.closePath()};
 const H=800,F=790,TAU=Math.PI*2,rnd=(a,b)=>a+Math.random()*(b-a),lerp=(a,b,t)=>a+(b-a)*Math.min(1,t),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 /* Home Assistant weather conditions that bring a scene. Windy ones are handled in set(). */
@@ -186,9 +186,11 @@ const portrait=(g,who,job,o,T=1)=>cleaner(g,{who,k:job||'wind',x:80,ph:.6,moving
      fps       show the measured speed (false) */
 function create(options){
 const o=Object.assign({cleaner:true,dry:true,character:'person',random_from:EVERYDAY,seasonal:true,visits:[5,10],intensity:1,wind:null,demo:false,fps:false},options),DEMO=!!o.demo;
+/* Someone turns up soon after the scene opens, because it may not stay open for long. */
+const soon=()=>DEMO?6:Math.min(rnd(15,30),o.visits[0]*60);
 const later=()=>DEMO?14:rnd(o.visits[0],o.visits[1])*60;
 const still=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches);
-let W=1280,scene='none',gust=false,mph=0,T=0,since=0,calm=0,next=DEMO?6:rnd(o.visits[0]/2,o.visits[0])*60,turn=Math.random()*2|0,level=0,host=null,raf=0,last=0,slow=0,fps=0,demoI=-1,demoT=99,seen=true,sky='',night=false,task='',wait=0,shine=[],meteor=null;
+let W=1280,scene='none',gust=false,mph=0,T=0,since=0,calm=0,next=soon(),due=0,turn=Math.random()*2|0,level=0,host=null,raf=0,last=0,slow=0,fps=0,demoI=-1,demoT=99,seen=true,sky='',night=false,task='',wait=0,shine=[],meteor=null;
 const back=cv(8,8),front=cv(8,8),B=back.getContext('2d'),C=front.getContext('2d'),mist=cv(320,200),M=mist.getContext('2d');
 back.style.cssText=front.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
 const wet=()=>scene==='rain'||scene==='pour',sleet=()=>scene==='sleet',snowy=()=>scene==='snow'||sleet(),windy=()=>gust&&!snowy(),amount=()=>LEVELS[level][1]*o.intensity;
@@ -365,14 +367,14 @@ function frame(t){
 const show=k=>{task=DRY.includes(k)?k:'';scene=k==='wind'||task?'none':k;gust=k==='wind';next=6;reset()};
 function start(){if(raf&&!still)return;clearTimeout(wait);cancelAnimationFrame(raf);raf=0;if(host&&still&&!idle()){for(let i=0;i<200;i++){P.on=false;since=0;step(.03)}draw()}
   else if(host&&seen&&(o.demo==='cycle'||!idle())){last=performance.now();raf=requestAnimationFrame(frame)}
-  else{wipeAll();if(host&&seen&&!still&&o.cleaner&&o.dry&&sky&&idle())wait=setTimeout(()=>{since=0;send();if(P.on)start()},Math.max(1,next)*1000)}}
+  else{wipeAll();if(host&&seen&&!still&&o.cleaner&&o.dry&&sky&&idle()){due=due||Date.now()+next*1000;wait=setTimeout(()=>{due=0;since=0;send();if(P.on)start()},Math.max(0,due-Date.now()))}}}
 const wipeAll=()=>{for(const g of[B,C]){g.save();g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,g.canvas.width,g.canvas.height);g.restore()}};
 const ro=window.ResizeObserver?new ResizeObserver(()=>host&&size()):null;
 const io=window.IntersectionObserver?new IntersectionObserver(e=>{seen=e[e.length-1].isIntersecting;if(seen)start()}):null;
 if(DEMO&&o.demo!=='cycle')show(o.demo);
 return{
   /* Puts the falling weather behind `info` and the glass, drifts and cleaner in front of it. */
-  attach(wrap,info){host=wrap;wrap.insertBefore(back,info);wrap.appendChild(front);for(const x of[ro,io])if(x){x.disconnect();x.observe(wrap)}size();start()},
+  attach(wrap,info){if(!host){next=soon();due=0;since=0}host=wrap;wrap.insertBefore(back,info);wrap.appendChild(front);for(const x of[ro,io])if(x){x.disconnect();x.observe(wrap)}size();start()},
   /* Call whenever the weather entity changes. */
   set(cond,speed,unit,dark){
     if(DEMO)return;const first=!sky;sky=/^(unavailable|unknown)?$/.test(cond||'')?'':cond;night=dark===undefined?cond==='clear-night':!!dark;
@@ -382,7 +384,7 @@ return{
     const same=s===scene;scene=s;gust=g;if(!same||!g)reset();if(idle()){cancelAnimationFrame(raf);raf=0}start();
   },
   /* Sends the cleaner in now. */
-  send(){since=0;send();start()},
+  send(){since=due=0;send();start()},
   stop(){cancelAnimationFrame(raf);clearTimeout(wait);raf=0;host=null;for(const x of[ro,io])if(x)x.disconnect()}
 };
 }
