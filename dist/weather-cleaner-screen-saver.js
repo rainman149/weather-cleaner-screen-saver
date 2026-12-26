@@ -374,7 +374,7 @@ const io=window.IntersectionObserver?new IntersectionObserver(e=>{seen=e[e.lengt
 if(DEMO&&o.demo!=='cycle')show(o.demo);
 return{
   /* Puts the falling weather behind `info` and the glass, drifts and cleaner in front of it. */
-  attach(wrap,info){if(!host){next=soon();due=0;since=0}host=wrap;wrap.insertBefore(back,info);wrap.appendChild(front);for(const x of[ro,io])if(x){x.disconnect();x.observe(wrap)}size();start()},
+  attach(wrap,info){if(!host){next=P.on?Math.min(3,soon()):soon();P.on=false;P.stop=0;shine=[];meteor=null;due=since=0}host=wrap;wrap.insertBefore(back,info);wrap.appendChild(front);for(const x of[ro,io])if(x){x.disconnect();x.observe(wrap)}size();start()},
   /* Call whenever the weather entity changes. */
   set(cond,speed,unit,dark){
     if(DEMO)return;const first=!sky;sky=/^(unavailable|unknown)?$/.test(cond||'')?'':cond;night=dark===undefined?cond==='clear-night':!!dark;

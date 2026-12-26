@@ -158,6 +158,13 @@ def visits(browser):
         t = first(40)
         assert t and t >= 10, f"first visit after {t} seconds"
         page.clock.run_for(60000)
+    # closed in the middle of a visit: they come back almost at once and start again
+    page.evaluate("() => { card.remove(); home.appendChild(card) }")
+    assert first(40); page.clock.run_for(5000)
+    page.evaluate("() => { card.remove() }"); page.clock.run_for(1000); page.evaluate("() => { home.appendChild(card) }")
+    t = first(40)
+    assert t and t <= 6, f"back after {t} seconds"
+    page.clock.run_for(60000)
     page.evaluate("() => { card.remove(); home.appendChild(card) }")
     sky = "() => { const h = card.hass, w = h.states['weather.demo']; window.flip = !window.flip; card.hass = { ...h, states: { ...h.states, 'weather.demo': { ...w, state: flip ? 'partlycloudy' : 'cloudy' } } } }"
     assert first(40, sky), "a changing sky keeps putting the visit off"
