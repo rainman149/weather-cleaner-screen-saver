@@ -18,7 +18,7 @@ PAINTED = """() => [...document.querySelector('weather-cleaner-card').shadowRoot
 CASES = [  # name, condition, wind in mph, sun, should anything be painted
     ("rain", "rainy", 5, 30, True), ("pour", "pouring", 5, -20, True), ("snow", "snowy", 5, 30, True),
     ("sleet", "snowy-rainy", 5, 3, True), ("wind", "partlycloudy", 28, 30, True), ("wet-and-windy", "rainy", 28, 30, True),
-    ("windy", "windy", 0, 30, True), ("calm", "cloudy", 5, 30, False), ("sunny", "sunny", 5, 30, False), ("clear", "clear-night", 5, -20, False),
+    ("storm", "lightning-rainy", 5, 30, True), ("blizzard", "snowy", 40, 30, True), ("windy", "windy", 0, 30, True), ("calm", "cloudy", 5, 30, False), ("sunny", "sunny", 5, 30, False), ("clear", "clear-night", 5, -20, False),
 ]
 
 def characters(page):
@@ -118,7 +118,7 @@ def screensaver(browser, errors):
     stored = lambda: page.evaluate("() => demo.page.views[0].sections[0].cards[0]")
     own = lambda: page.evaluate("() => JSON.parse(localStorage['weather-cleaner-screensaver-own'] || '{}')")
     q = lambda s: page.locator("weather-cleaner-screensaver " + s)
-    q("[data-who=fox]").click(); q("[data-k=visits][data-i='2']").click(); q("[data-flag=seasonal]").uncheck(); wait(1600)
+    q("[data-who=fox]").click(); q("[data-k=visits][data-i='3']").click(); q("[data-flag=seasonal]").uncheck(); wait(1600)
     s = stored()
     assert (s["character"], s["visit_min"], s["visit_max"], s["seasonal"]) == ("fox", 15, 30, False), s
     assert s["wake_entities"] == ["binary_sensor.doorbell"] and own() == {}
@@ -135,6 +135,44 @@ def screensaver(browser, errors):
     assert own() == {"character": "robot"} and stored()["character"] == "fox", "someone who is not an admin changed the shared settings"
     print("ok  only admins change shared settings")
     context.close()
+
+def skies(browser, errors):
+    """Birds and planes come and go, sleep in between, and lightning never strobes."""
+    page = browser.new_page(viewport={"width": 960, "height": 800})
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.clock.install()
+
+    def watch(query, seconds):
+        page.goto(f"{PAGE}?{query}&visit=60")
+        return [sum(page.evaluate(PAINTED)) > 0 for _ in range(seconds) if page.clock.run_for(1000) is None]
+
+    sky = "() => { const c = document.querySelector('weather-cleaner-card'); c.setConfig({entity: 'weather.demo', height: '100%', cleaner: false}); c.hass = c.hass }"
+    for state, sun in [("sunny", 30), ("clear-night", -20)]:
+        page.goto(f"{PAGE}?state={state}&sun={sun}&visit=60&fly=1"); page.evaluate(sky)
+        on = []
+        for _ in range(150):
+            page.clock.run_for(1000); on.append(sum(page.evaluate(PAINTED)) > 0)
+        assert any(on[:14]), f"nothing in the {state} sky soon after opening"
+        assert not all(on) and on.count(False) > 20, f"{state} sky never rests"
+        assert any(on[on.index(True) + on[on.index(True):].index(False):]), f"nothing else came in the {state} sky"
+    assert not any(watch("state=sunny", 14)), "birds and planes can not be switched off"
+    print("ok  birds and planes")
+
+    # brightness of one spot, 30 times a second for a minute: count how often it jumps up
+    page.goto(f"{PAGE}?demo=storm&state=cloudy&visit=60")
+    level = "() => { const c = document.querySelector('weather-cleaner-card').shadowRoot.querySelector('canvas'), d = c.getContext('2d').getImageData(0, c.height * .2 | 0, c.width, 1).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i] > 20; return n / c.width }"
+    lit, starts = False, []
+    for i in range(1800):
+        page.clock.run_for(33); now = page.evaluate(level) > .3
+        if now and not lit: starts.append(i / 30)
+        lit = now
+    gaps = [b - a for a, b in zip(starts, starts[1:])]
+    assert len(starts) >= 4 and min(gaps) > 3, starts
+    page.evaluate("() => { const c = document.querySelector('weather-cleaner-card'); c.setConfig({entity: 'weather.demo', height: '100%', demo: 'storm', lightning: false}); c.hass = c.hass }")
+    for _ in range(300):
+        page.clock.run_for(66); assert page.evaluate(level) < .3, "lightning can not be switched off"
+    print("ok  lightning is slow and can be switched off")
+    page.close()
 
 def visits(browser):
     """Someone comes soon after every opening, and a new sky does not restart the wait."""
@@ -232,6 +270,7 @@ def main():
             if OUT:
                 page.locator("weather-cleaner-card").screenshot(path=OUT / f"size-{w}x{h}.png")
         print("ok  screen sizes")
+        skies(browser, errors)
         visits(browser)
         characters(page)
         screensaver(browser, errors)

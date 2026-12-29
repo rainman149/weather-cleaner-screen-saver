@@ -15,7 +15,8 @@ Leave a tablet alone for a few minutes and it fades in over whatever dashboard i
 - **Rain** runs down misted glass until someone in a yellow raincoat squeegees it clear.
 - **Snow** builds into drifts until they get shovelled.
 - **Wind** brings leaves, and a leaf blower. Rain and wind together give you both.
-- **Dry days** are for sunbathing in a deckchair, polishing the screen or stargazing.
+- **Snow and wind together** make a blizzard. **Thunderstorms** bring lightning, in slow, well-spaced flashes that can be switched off.
+- **Dry days** are for sunbathing in a deckchair, polishing the screen or stargazing. Birds fly over by day, and aeroplanes by day and night.
 - **Eight cleaners** to choose from, or a random one each visit.
 - The sky follows the sun: dawn, day, dusk and night.
 - It eases off by itself on slower tablets, and rests between visits in calm weather.
@@ -59,7 +60,7 @@ That's it. It then covers every dashboard on that device, not just the one with 
 
 ### Changing the settings
 
-Everything is on the card, and changes save as you make them. The preview at the top lets you try rain, snow and wind without affecting your other devices.
+Everything is on the card, and changes save as you make them. The preview at the top lets you try each kind of weather without affecting your other devices.
 
 - **All devices** changes the shared settings. They are saved in the dashboard, so only admins can change them, and every device picks them up the next time its screen saver starts.
 - **Just this device** keeps your choices on the device you are using, on top of the shared settings. Anyone can do this.
@@ -116,12 +117,14 @@ height: 100vh
 | `show_weather` | `true` | Show the temperature and condition |
 | `cleaner` | `true` | Show the little person |
 | `dry` | `true` | Let them visit when there is nothing to clean |
+| `flyovers` | `true` | Birds and aeroplanes in dry weather |
+| `lightning` | `true` | Lightning flashes in thunderstorms |
 | `visit_min` | `5` | Shortest time between visits, in minutes |
 | `visit_max` | `10` | Longest time between visits, in minutes |
 | `intensity` | `1` | Amount of weather, from `0.3` to `2` |
 | `wind_threshold` | 20 mph | Wind speed that brings leaves, in your weather entity's own unit |
 | `sun_entity` | `sun.sun` | Used for the time of day |
-| `demo` | `off` | Show a scene whatever the weather: `cycle`, `rain`, `pour`, `snow`, `sleet`, `wind`, `sun`, `polish` or `stars` |
+| `demo` | `off` | Show a scene whatever the weather: `cycle`, `rain`, `pour`, `storm`, `snow`, `blizzard`, `sleet`, `wind`, `sun`, `polish` or `stars` |
 | `show_fps` | `false` | Show the measured speed, for testing a device |
 
 ### Who comes to clean
