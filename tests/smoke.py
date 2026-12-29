@@ -171,6 +171,17 @@ def skies(browser, errors):
             page.clock.run_for(70000); assert not page.evaluate(bow), "rainbow never left"
     print("ok  rainbow after rain")
 
+    # fog is moved by the browser: three layers that come and go, with nothing drawn between visits
+    layers = "() => [...document.querySelector('weather-cleaner-card').shadowRoot.querySelectorAll('div')].filter(d => d.style.transition.includes('opacity') && +d.style.opacity > 0).length"
+    page.goto(f"{PAGE}?state=fog&visit=60&fly=1"); page.clock.run_for(8000)
+    assert page.evaluate(layers) == 3 and sum(page.evaluate(PAINTED)) == 0, "fog"
+    page.evaluate("() => { window.beats = 0; const f = requestAnimationFrame; window.requestAnimationFrame = c => { beats++; return f(c) } }"); page.clock.run_for(5000)
+    assert page.evaluate("beats") == 0, "fog keeps the drawing loop busy"
+    page.clock.run_for(22000); assert sum(page.evaluate(PAINTED)) > 0, "nobody came in the fog"
+    page.evaluate(turn, ["cloudy", 30]); page.clock.run_for(6000)
+    assert page.evaluate(layers) == 0, "fog never lifted"
+    print("ok  fog")
+
     # brightness of one spot, 30 times a second for a minute: count how often it jumps up
     page.goto(f"{PAGE}?demo=storm&state=cloudy&visit=60")
     level = "() => { const c = document.querySelector('weather-cleaner-card').shadowRoot.querySelector('canvas'), d = c.getContext('2d').getImageData(0, c.height * .2 | 0, c.width, 1).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i] > 20; return n / c.width }"

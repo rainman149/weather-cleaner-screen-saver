@@ -413,25 +413,29 @@ function drawBlizzard(){
   B.globalAlpha=1;
 }
 
-/* Banks of fog, thinning out around the lantern. */
-const fogS=cv(256,96);{const g=fogS.getContext('2d');for(let i=0;i<9;i++){const x=38+i*22.5,y=48+Math.sin(i*2.1)*13,q=30+i*7%13,l=g.createRadialGradient(x,y,1,x,y,q);l.addColorStop(0,'rgba(233,239,246,.42)');l.addColorStop(1,'rgba(233,239,246,0)');g.fillStyle=l;g.fillRect(x-q,y-q,q*2,q*2)}}
-const fogBanks=(g,n,y0,y1,a,v)=>{for(let i=0;i<n;i++){const w=1050+i*157%430,d=i%2?-1:1,x=((T*(v+i*4)*d+i*611)%(W+w)+W+w)%(W+w)-w;g.globalAlpha=a*(.82+.18*Math.sin(T*.3+i*2));g.drawImage(fogS,x,y0+(y1-y0)*i/Math.max(1,n-1)+Math.sin(T*.25+i)*16,w,330)}g.globalAlpha=1};
-const lamp=()=>P.on&&P.k==='fog'?[P.x+1.25*lerp(37,42,P.op),F+1.25*(lerp(-88,-122,P.op)+25)]:null;
-/* Fog is soft, so each layer is put together at an eighth of the size and stretched. */
-const low=[cv(8,8),cv(8,8)];
-function drawFog(){
-  const a=night?.5:1,l=lamp();
-  [B,C].forEach((out,i)=>{const c=low[i],w=Math.ceil(W/8);if(c.width!==w||c.height!==H/8){c.width=w;c.height=H/8}
-    const g=c.getContext('2d');g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,w,H/8);g.setTransform(.125,0,0,.125,0,0);
-    if(i)fogBanks(g,3,300,600,.9*a,19);else{g.fillStyle=`rgba(222,230,240,${.24*a})`;g.fillRect(0,0,W,H);fogBanks(g,5,-30,560,.95*a,13)}
-    if(l){const q=g.createRadialGradient(l[0],l[1],30,l[0],l[1],270);q.addColorStop(0,'rgba(0,0,0,.9)');q.addColorStop(1,'rgba(0,0,0,0)');g.globalCompositeOperation='destination-out';g.fillStyle=q;g.fillRect(l[0]-270,l[1]-270,540,540);g.globalCompositeOperation='source-over'}
-    out.drawImage(c,0,0,w*8,H)});
-  if(!l)return;
-  const f=1+Math.sin(T*7)*.025+Math.sin(T*3.1)*.03,q=C.createRadialGradient(l[0],l[1],4,l[0],l[1],250*f);q.addColorStop(0,'rgba(255,214,120,.75)');q.addColorStop(.25,'rgba(255,196,96,.34)');q.addColorStop(1,'rgba(255,190,90,0)');C.fillStyle=q;C.fillRect(l[0]-265,l[1]-265,530,530);
+/* Fog is three wide pictures that the browser slides along, like the clouds, so it needs no drawing at all:
+   one behind the text, one in front of it, and a little around everyone's feet. */
+let fogTile='';const fogs=[];
+function fog(){
+  const on=!!host&&scene==='fog';
+  if(on&&!fogs.length){
+    if(!fogTile){const c=cv(512,128),g=c.getContext('2d');for(let i=0;i<46;i++){const n=Math.sin(i*127.1+3)*43758.5,m=Math.sin(i*311.7+1)*9631.7,x=(n-Math.floor(n))*512,y=14+(m-Math.floor(m))*104,q=48+i*37%66,k=.13+i*7%5*.016;for(const d of[-512,0,512]){g.save();g.translate(x+d,y);g.scale(1,k);const l=g.createRadialGradient(0,0,1,0,0,q);l.addColorStop(0,'rgba(233,239,246,.36)');l.addColorStop(1,'rgba(233,239,246,0)');g.fillStyle=l;g.fillRect(-q,-q,q*2,q*2);g.restore()}}
+      g.globalCompositeOperation='destination-in';const f=g.createLinearGradient(0,0,0,128);f.addColorStop(0,'rgba(0,0,0,0)');f.addColorStop(.3,'#000');f.addColorStop(.8,'#000');f.addColorStop(1,'rgba(0,0,0,.5)');g.fillStyle=f;g.fillRect(0,0,512,128);fogTile=c.toDataURL()}
+    [['-12%','112%',95,1,back,'rgba(222,230,240,.2)'],['38%','66%',70,-1,front,''],['76%','28%',46,1,null,'']].forEach(([top,height,secs,dir,before,tint])=>{
+      const w=document.createElement('div'),d=document.createElement('div');w.style.cssText=`position:absolute;inset:0;overflow:hidden;pointer-events:none;opacity:0;transition:opacity 4s;background:${tint}`;
+      d.style.cssText=`position:absolute;left:0;top:${top};height:${height};width:300%;will-change:transform;background:url(${fogTile}) 0 0/50% 100% repeat-x`;w.append(d);host.insertBefore(w,before);
+      if(!still&&d.animate){const m=[{transform:'translateX(0)'},{transform:'translateX(-50%)'}];d.animate(dir>0?m:m.reverse(),{duration:secs*1000,iterations:Infinity})}
+      fogs.push(w)});void host.offsetWidth}
+  fogs.forEach((w,i)=>{w.style.opacity=on?[1,.9,.8][i]*(night?.45:1):0});
+  if(!on&&fogs.length){const old=fogs.splice(0);setTimeout(()=>old.forEach(w=>w.remove()),host?4200:0)}
+}
+/* The lantern's warm light. */
+function lantern(){
+  const x=P.x+1.25*lerp(37,42,P.op),y=F+1.25*(lerp(-88,-122,P.op)+25),f=1+Math.sin(T*7)*.025+Math.sin(T*3.1)*.03,q=C.createRadialGradient(x,y,4,x,y,250*f);q.addColorStop(0,'rgba(255,220,130,.85)');q.addColorStop(.25,'rgba(255,202,108,.42)');q.addColorStop(1,'rgba(255,190,90,0)');C.fillStyle=q;C.fillRect(x-265,y-265,530,530);
 }
 /* The rainbow has a canvas of its own: painted once, faded by the browser, so it costs nothing to leave up. */
 function rainbow(){
-  clearTimeout(bowTimer);const now=Date.now(),on=!!host&&o.flyovers&&(DEMO?shown==='rainbow':now<RAIN.until&&!night&&(scene==='none'));
+  fog();clearTimeout(bowTimer);const now=Date.now(),on=!!host&&o.flyovers&&(DEMO?shown==='rainbow':now<RAIN.until&&!night&&(scene==='none'));
   if(!on){bow.style.opacity=0;if(bow.isConnected)bowTimer=setTimeout(()=>bow.remove(),5200);return}
   if(!DEMO)bowTimer=setTimeout(rainbow,RAIN.until-now+50);
   if(!bow.isConnected||bow.width!==Math.round(W/2)){bow.width=Math.round(W/2);bow.height=H/2;const g=bow.getContext('2d'),x=W*.26,y=H*.43,q=Math.min(W*.22,H*.36);
@@ -499,7 +503,7 @@ function draw(){
     for(let i=0;i<5;i++){const x=(T*(330+i*40)+i*430)%(W+720)-350,y=130+i*125+Math.sin(T+i)*16;B.beginPath();B.moveTo(x,y);B.bezierCurveTo(x+90,y-26,x+150,y+22,x+250,y);if(i%2)B.arc(x+250,y-17,17,Math.PI/2,-Math.PI*.8,true);B.stroke()}
     air.forEach(l=>{if(!l.b)leaf(B,l)});ground.forEach(l=>leaf(C,l,1))}
   if(meteor){const m=meteor,g=B.createLinearGradient(m.x,m.y,m.x-190,m.y-70);g.addColorStop(0,'rgba(255,255,255,.95)');g.addColorStop(1,'rgba(255,255,255,0)');B.strokeStyle=g;B.lineWidth=4;B.lineCap='round';B.globalAlpha=Math.min(1,m.l*2.5);B.beginPath();B.moveTo(m.x,m.y);B.lineTo(m.x-190,m.y-70);B.stroke();B.globalAlpha=1}
-  if(scene==='fog')drawFog();
+  if(P.on&&P.k==='fog')lantern();
   if(P.on&&P.k==='sun')beach(C,P.x,P.op);
   if(P.on)cleaner(C,P,T,o);
   for(const z of shine){const k=z.s*Math.sin(Math.min(1,z.l/1.1)*Math.PI);C.fillStyle='rgba(255,255,255,.95)';C.beginPath();for(let i=0;i<8;i++){const a=i*Math.PI/4,q=i%2?k*.26:k;C.lineTo(z.x+Math.sin(a)*q,z.y-Math.cos(a)*q)}C.fill()}
@@ -507,7 +511,6 @@ function draw(){
     const g=C.createLinearGradient(0,F-100,0,H);g.addColorStop(0,'#fff');g.addColorStop(1,'#c9dcf2');C.fillStyle=g;C.beginPath();C.moveTo(0,H+5);
     for(let i=0;i<N;i++)C.lineTo(i*DX,F+6-snowH[i]);C.lineTo(W,H+5);C.fill();
     C.strokeStyle='rgba(120,160,210,.35)';C.lineWidth=2;C.beginPath();let pen=0;for(let i=0;i<N;i++){if(snowH[i]<25){pen=0;continue}const y=F+16-snowH[i]*.62+Math.sin(i*.3)*3;pen?C.lineTo(i*DX,y):C.moveTo(i*DX,y);pen=1}C.stroke()}
-  if(scene==='fog')fogBanks(C,1,640,640,night?.35:.6,26);
   if(blizzard())banks(C,1,.55);
   air.forEach(l=>{if(l.b)leaf(C,l)});
   for(const b of bits){C.fillStyle=b.water?'rgba(205,228,250,.85)':'#fff';C.beginPath();C.arc(b.x,b.y,b.r,0,TAU);C.fill()}
@@ -520,7 +523,7 @@ function size(){
   for(const g of[B,C]){g.canvas.width=nw*q;g.canvas.height=H*q;g.setTransform(q,0,0,q,0,0)}
   if(nw!==W||snowH.length!==N){W=nw;N=Math.ceil(W/DX)+2;mist.width=Math.ceil(W/4);reset()}
 }
-function idle(){return scene==='none'&&!windy()&&!DEMO&&!P.on&&!shine.length&&!meteor&&!fly}
+function idle(){return(scene==='none'||scene==='fog')&&!windy()&&!DEMO&&!P.on&&!shine.length&&!meteor&&!fly}
 function frame(t){
   if(!host||!host.isConnected||!seen){raf=0;return}
   raf=requestAnimationFrame(frame);
@@ -541,7 +544,7 @@ function start(){if(raf&&!still)return;clearTimeout(wait);cancelAnimationFrame(r
   else{wipeAll();if(!host||!seen||still||!idle())return;
     /* Nothing to draw, so sleep until the next visitor or the next thing in the sky. */
     const now=Date.now(),at=[];
-    if(o.cleaner&&o.dry&&sky)at.push(due=due||now+next*1000);
+    if(o.cleaner&&(o.dry&&sky||scene==='fog'))at.push(due=due||now+next*1000);
     if(open())at.push(dueFly=dueFly||now+nextFly*1000);
     if(at.length)wait=setTimeout(()=>{const t=Date.now()+20;if(due&&t>=due){since=0;send()}if(dueFly&&t>=dueFly)launch();start()},Math.max(0,Math.min(...at)-now))}}
 const wipeAll=()=>{for(const g of[B,C]){g.save();g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,g.canvas.width,g.canvas.height);g.restore()}};
@@ -553,7 +556,7 @@ return{
   attach(wrap,info){if(!host){next=P.on?Math.min(3,soon()):soon();P.on=false;P.stop=0;shine=[];meteor=fly=bolt=null;due=since=dueFly=0;nextFly=DEMO?1.5:rnd(4,10)}host=wrap;wrap.insertBefore(back,info);wrap.appendChild(front);for(const x of[ro,io])if(x){x.disconnect();x.observe(wrap)}size();rainbow();start()},
   /* Call whenever the weather entity changes. */
   set(cond,speed,unit,dark){
-    if(DEMO){dusky=!!dark;if(o.demo!=='cycle')night=shown==='stars'||!lit(shown)&&dusky;return}const first=!sky;storm=/lightning/.test(cond||'');sky=/^(unavailable|unknown)?$/.test(cond||'')?'':cond;night=dark===undefined?cond==='clear-night':!!dark;
+    if(DEMO){dusky=!!dark;if(o.demo!=='cycle')night=shown==='stars'||!lit(shown)&&dusky;fog();return}const first=!sky;storm=/lightning/.test(cond||'');sky=/^(unavailable|unknown)?$/.test(cond||'')?'':cond;night=dark===undefined?cond==='clear-night':!!dark;
     const k={'km/h':.6214,'m/s':2.237,kn:1.151,'ft/s':.6818}[unit]||1,min=o.wind?o.wind*k:20;mph=(parseFloat(speed)||0)*k;
     const s=SCENES[cond]||'none',g=/^windy/.test(cond)||mph>=(gust?min*.85:min);
     /* A rainbow for five minutes when daytime rain gives way to dry weather. */
@@ -563,7 +566,7 @@ return{
   },
   /* Sends the cleaner in now. */
   send(){since=due=0;send();start()},
-  stop(){cancelAnimationFrame(raf);clearTimeout(wait);clearTimeout(bowTimer);bow.remove();raf=0;host=null;for(const x of[ro,io])if(x)x.disconnect()}
+  stop(){cancelAnimationFrame(raf);clearTimeout(wait);clearTimeout(bowTimer);bow.remove();raf=0;host=null;fog();for(const x of[ro,io])if(x)x.disconnect()}
 };
 }
 
