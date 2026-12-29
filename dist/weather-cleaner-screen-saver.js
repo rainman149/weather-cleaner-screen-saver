@@ -426,7 +426,7 @@ function fog(){
       d.style.cssText=`position:absolute;left:0;top:${top};height:${height};width:300%;will-change:transform;background:url(${fogTile}) 0 0/50% 100% repeat-x`;w.append(d);host.insertBefore(w,before);
       if(!still&&d.animate){const m=[{transform:'translateX(0)'},{transform:'translateX(-50%)'}];d.animate(dir>0?m:m.reverse(),{duration:secs*1000,iterations:Infinity})}
       fogs.push(w)});void host.offsetWidth}
-  fogs.forEach((w,i)=>{w.style.opacity=on?[1,.9,.8][i]*(night?.45:1):0});
+  fogs.forEach((w,i)=>{w.style.opacity=on?[1,.55,.75][i]*(night?.45:1):0});
   if(!on&&fogs.length){const old=fogs.splice(0);setTimeout(()=>old.forEach(w=>w.remove()),host?4200:0)}
 }
 /* The lantern's warm light. */
