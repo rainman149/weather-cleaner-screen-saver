@@ -18,7 +18,7 @@ PAINTED = """() => [...document.querySelector('weather-cleaner-card').shadowRoot
 CASES = [  # name, condition, wind in mph, sun, should anything be painted
     ("rain", "rainy", 5, 30, True), ("pour", "pouring", 5, -20, True), ("snow", "snowy", 5, 30, True),
     ("sleet", "snowy-rainy", 5, 3, True), ("wind", "partlycloudy", 28, 30, True), ("wet-and-windy", "rainy", 28, 30, True),
-    ("storm", "lightning-rainy", 5, 30, True), ("blizzard", "snowy", 40, 30, True), ("windy", "windy", 0, 30, True), ("calm", "cloudy", 5, 30, False), ("sunny", "sunny", 5, 30, False), ("clear", "clear-night", 5, -20, False),
+    ("storm", "lightning-rainy", 5, 30, True), ("blizzard", "snowy", 40, 30, True), ("fog", "fog", 3, 30, True), ("fog-at-night", "fog", 3, -20, True), ("windy", "windy", 0, 30, True), ("calm", "cloudy", 5, 30, False), ("sunny", "sunny", 5, 30, False), ("clear", "clear-night", 5, -20, False),
 ]
 
 def characters(page):
@@ -26,10 +26,10 @@ def characters(page):
     names = page.evaluate("Object.keys(WeatherCleaner.names)")
     assert len(names) == 8, names
     # every character in every outfit draws, and no two look the same
-    seen = page.evaluate("""() => Object.keys(WeatherCleaner.names).flatMap(n => ['wet', 'snow', 'wind', 'sun', 'polish', 'stars'].map(j => {
+    seen = page.evaluate("""() => Object.keys(WeatherCleaner.names).flatMap(n => ['wet', 'snow', 'wind', 'sun', 'polish', 'stars', 'fog'].map(j => {
       const c = document.createElement('canvas'); c.width = 300; c.height = 320; const g = c.getContext('2d');
       g.translate(20, -490); WeatherCleaner.portrait(g, n, j); return c.toDataURL() }))""")
-    assert len(set(seen)) == 48 and min(map(len, seen)) > 5000
+    assert len(set(seen)) == 56 and min(map(len, seen)) > 5000
     for i, name in enumerate(names + ["random"]):
         scene = ["rain", "snow", "wind", "sun", "polish", "stars"][i % 6]
         page.evaluate("([c, d]) => { const x = document.querySelector('weather-cleaner-card'); x.setConfig({entity: 'weather.demo', height: '100%', character: c, demo: d}); x._scene.send() }", [name, scene])
@@ -150,13 +150,26 @@ def skies(browser, errors):
     for state, sun in [("sunny", 30), ("clear-night", -20)]:
         page.goto(f"{PAGE}?state={state}&sun={sun}&visit=60&fly=1"); page.evaluate(sky)
         on = []
-        for _ in range(150):
+        for _ in range(180):
             page.clock.run_for(1000); on.append(sum(page.evaluate(PAINTED)) > 0)
         assert any(on[:14]), f"nothing in the {state} sky soon after opening"
         assert not all(on) and on.count(False) > 20, f"{state} sky never rests"
         assert any(on[on.index(True) + on[on.index(True):].index(False):]), f"nothing else came in the {state} sky"
     assert not any(watch("state=sunny", 14)), "birds and planes can not be switched off"
     print("ok  birds and planes")
+
+    # a rainbow for five minutes when the rain stops by day, but not at night, in fog, or when switched off
+    turn = "([s, e]) => { const c = document.querySelector('weather-cleaner-card'), h = c.hass, w = h.states['weather.demo'], n = h.states['sun.sun']; c.hass = { ...h, states: { ...h.states, 'weather.demo': { ...w, state: s }, 'sun.sun': { ...n, state: e > 0 ? 'above_horizon' : 'below_horizon', attributes: { ...n.attributes, elevation: e } } } } }"
+    bow = "() => [...document.querySelector('weather-cleaner-card').shadowRoot.querySelectorAll('canvas')].some(c => c.style.transition && c.style.opacity === '1')"
+    for after, sun, fly, want in [("cloudy", 30, 1, True), ("sunny", 30, 1, True), ("cloudy", -20, 1, False), ("fog", 30, 1, False), ("snowy", 30, 1, False), ("cloudy", 30, 0, False)]:
+        page.goto(f"{PAGE}?state=rainy&sun={sun}&visit=60{'&fly=1' if fly else ''}"); page.clock.run_for(3000)
+        assert not page.evaluate(bow), "rainbow in the rain"
+        page.evaluate(turn, [after, sun]); page.clock.run_for(2000)
+        assert page.evaluate(bow) == want, (after, sun, fly)
+        if want:
+            page.clock.run_for(240000); assert page.evaluate(bow), "rainbow left early"
+            page.clock.run_for(70000); assert not page.evaluate(bow), "rainbow never left"
+    print("ok  rainbow after rain")
 
     # brightness of one spot, 30 times a second for a minute: count how often it jumps up
     page.goto(f"{PAGE}?demo=storm&state=cloudy&visit=60")

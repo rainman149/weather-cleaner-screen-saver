@@ -2,16 +2,18 @@
    Live rain, snow and wind over a sky that follows the sun, and a little person who tidies it all up.
    Plain JavaScript with no build step: this file is both the source and what Home Assistant loads. */
 (() => {
-const VERSION='0.7.0';
+const VERSION='0.8.0';
 if(!CanvasRenderingContext2D.prototype.roundRect)CanvasRenderingContext2D.prototype.roundRect=function(x,y,w,h,r){r=Math.min(r,w/2,h/2);this.moveTo(x+r,y);this.arcTo(x+w,y,x+w,y+h,r);this.arcTo(x+w,y+h,x,y+h,r);this.arcTo(x,y+h,x,y,r);this.arcTo(x,y,x+w,y,r);this.closePath()};
 const H=800,F=790,TAU=Math.PI*2,rnd=(a,b)=>a+Math.random()*(b-a),lerp=(a,b,t)=>a+(b-a)*Math.min(1,t),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 /* Home Assistant weather conditions that bring a scene. Windy ones are handled in set(). */
-const SCENES={rainy:'rain',hail:'rain',lightning:'rain',pouring:'pour','lightning-rainy':'pour',snowy:'snow','snowy-rainy':'sleet'};
+const SCENES={fog:'fog',rainy:'rain',hail:'rain',lightning:'rain',pouring:'pour','lightning-rainy':'pour',snowy:'snow','snowy-rainy':'sleet'};
 /* Quality steps as [sharpness, amount]; the scene drops a step when frames arrive too slowly. */
 const LEVELS=[[1,1],[.8,.75],[.62,.55],[.5,.4]];
-const CYCLE=['rain','sun','snow','polish','storm','wind','stars','blizzard','pour','sleet'];
+const CYCLE=['rain','rainbow','sun','snow','fog','polish','storm','wind','stars','blizzard','pour','sleet'];
 /* What there is to do when it is dry: sunbathe, polish the screen, or look at the stars. */
 const DRY=['sun','polish','stars'];
+/* When rain was last seen, and how long the rainbow after it lasts. Shared, because each opening makes a new scene. */
+const RAIN={seen:0,until:0};
 
 /* ---------- sprites ---------- */
 const cv=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
@@ -60,8 +62,8 @@ function cleaner(g,P,T,o){
   let look=[5,19,hy-1];const shut=(T%3.7)<.13,eyes=(a=5,b=19,y=hy-1,s=1)=>{look=[a,b,y];for(const x of[a,b]){dot('#2a1c14',x,y,3.3*s,shut?.6:4.6*s);if(!shut)dot('#fff',x+1.2,y-2,1.2*s)}};
   const smile=(x=11,y=hy+10,c='#7a2e22')=>curve(c,2.6,x,y,8,.35,2.6),blush=c=>{dot(c,-5,hy+10,5.5,4);dot(c,24,hy+10,4.5,4)};
 
-  g.save();g.translate(P.x,F);g.scale(S,S);g.lineCap=g.lineJoin='round';
-  dot('rgba(10,20,40,.22)',0,2,float?30:42,6);
+  const J=P.hop||0;g.save();g.translate(P.x,F-J);g.scale(S,S);g.lineCap=g.lineJoin='round';
+  dot('rgba(10,20,40,.22)',0,2+J/S,float?30:42,6);
   if(!float){const step=(a,far)=>{const s=lerp(Math.sin(p+a)*(is('penguin')?13:22)*mv+(mv?0:far?-9:9),far?48:55,sit),up=Math.max(0,Math.cos(p+a))*11*mv;limb(far?shade(leg,.78):leg,15,far?-5:5,-52-bob+sit*20,s,-13-up-sit*12,22,-1);
       if(is('penguin'))dot(boot,s+5,-4-up,16,5);else{box(boot,s-10,-19-up,18,16,4);box(boot,s-10,-10-up,29,11,5);if(is('santa'))box('#fff',s-12,-23-up,22,7,3)}};
     step(Math.PI,1);step(0,0)}
@@ -71,10 +73,12 @@ function cleaner(g,P,T,o){
   const folded=(x,y,a)=>{g.save();g.translate(x,y);g.rotate(a);line('#a8713f',4,-4,5,72,5);line('#a8713f',4,-4,-6,72,-6);for(let i=0;i<7;i++)box(i%2?'#fff':'#e8453d',2+i*9,-6,9,11,0);g.restore()};
   /* hands and tool */
   let h1,h2,tool;
-  if(w){const bx=(P.bx-P.x)/S,by=(P.by-F)/S+bob,ax=24,ay=-78,q=Math.hypot(bx-ax,by-ay)||1,ux=(bx-ax)/q,uy=(by-ay)/q;h1=[ax-ux*3,ay-uy*3];h2=[ax+ux*20,ay+uy*20];
+  if(w){const bx=(P.bx-P.x)/S,by=(P.by-F+J)/S+bob,ax=24,ay=-78,q=Math.hypot(bx-ax,by-ay)||1,ux=(bx-ax)/q,uy=(by-ay)/q;h1=[ax-ux*3,ay-uy*3];h2=[ax+ux*20,ay+uy*20];
     tool=()=>{line('#8b97a6',6,ax-ux*24,ay-uy*24,bx,by);line('#dfe6ee',3,ax-ux*24,ay-uy*24,bx,by);box('#e8eef4',bx-96,by-7,192,10,4);g.fillStyle='#1d2733';g.fillRect(bx-96,by+3,192,5);dot('#d8352a',bx,by-3,9)}}
   else if(sn){const ax=16,ay=-84,ux=Math.cos(P.a),uy=Math.sin(P.a);h1=[ax,ay];h2=[ax+ux*36,ay+uy*36];
     tool=()=>{line('#b07a45',6,ax,ay,ax+ux*66,ay+uy*66);line('#3d4654',7,ax-uy*8,ay+ux*8,ax+uy*8,ay-ux*8);g.save();g.translate(ax+ux*66,ay+uy*66);g.rotate(P.a);box('#3b82c4',-2,-17,32,34,6);g.fillStyle='#2f6ca6';g.fillRect(4,-10,20,3);g.fillRect(4,7,20,3);if(P.load>.2)dot('#fff',14,-8,20*P.load,15*P.load);g.restore()}}
+  else if(P.k==='fog'){const u=P.op||0,sw=Math.sin(T*2.2)*.09;h1=[-6,-62];h2=[lerp(37,42,u),lerp(-88,-122,u)];
+    tool=()=>{g.save();g.translate(h2[0],h2[1]);g.rotate(sw);curve('#4a3b2a',3,0,9,8,Math.PI,0);box('#4a3b2a',-10,8,20,6,3);box('#ffe08a',-9,14,18,22,3);dot('#fff6d2',0,26,5,7);line('#4a3b2a',2.5,-9,14,-9,36);line('#4a3b2a',2.5,9,14,9,36);line('#4a3b2a',2,0,14,0,36);box('#4a3b2a',-12,35,24,6,3);g.restore()}}
   else if(P.k==='sun'){const c=Math.sin(T*.9)>.55?1:0,sip=P.sip=lerp(P.sip||0,sit>.9?c:0,.08);h1=[lerp(8,-20,sit),lerp(-66,-128,sit)];h2=[lerp(22,40-sip*12,sit),lerp(-70,-92-sip*30,sit)];
     tool=()=>{if(P.op<.5)folded(-34,-66,.12);if(sit>.6){g.save();g.translate(h2[0]+2,h2[1]-6);g.rotate(.62-sip*.5);box('rgba(255,255,255,.55)',-7,-17,14,20,3);box('#ff9a3c',-6,-11,12,13,2);line('#e8453d',2,2,-10,8,-25);dot('#ffd23f',-7,-16,4.5);g.restore()}}}
   else if(P.k==='polish'){const a=T*7,on=P.rub||0;h1=[24,-70];h2=[lerp(26,46+Math.cos(a)*13,on),lerp(-78,-116+Math.sin(a)*13,on)];
@@ -84,7 +88,7 @@ function cleaner(g,P,T,o){
       for(const x of[34,58,84])line('#8a5a34',4.5,58,-142,x,-1);dot('#5d3c22',58,-142,6);g.save();g.translate(58,-146);g.rotate(-.66);box('#2c3a63',-32,-7,30,14,3);box('#3a4a78',-6,-10,54,20,4);box('#f0c23a',-8,-10,6,20,1);box('#f0c23a',40,-12,9,24,3);box('#1d2538',-38,-5,8,10,2);g.restore()}}
   else{const ax=30,ay=-74;h1=[ax-4,ay-13];h2=[ax+18,ay-2];
     tool=()=>{g.save();g.translate(ax,ay);g.rotate(P.a*.6);curve('#2b2f36',5,-2,-8,9,Math.PI,0);g.fillStyle='#2b2f36';g.beginPath();g.moveTo(14,-7);g.lineTo(62,-4);g.lineTo(62,7);g.lineTo(14,9);g.fill();box('#ef6c1a',-18,-10,36,25,9);dot('#2b2f36',-3,3,7);g.restore()}}
-  if(P.wave>.05){h1=[lerp(h1[0],-32,P.wave),lerp(h1[1],-152,P.wave)];h1[0]+=Math.sin(T*11)*9*P.wave}
+  if(P.wave>.05){h1=[lerp(h1[0],-45,P.wave),lerp(h1[1],-151,P.wave)];h1[0]+=Math.sin(T*11)*9*P.wave}
 
   /* tails go behind everything */
   if(is('fox')){const s=Math.sin(T*3.2)*7;g.fillStyle=fur;g.beginPath();g.moveTo(-14,-56);g.bezierCurveTo(-46,-44,-74,-66+s,-60,-104+s);g.bezierCurveTo(-50,-84+s,-34,-80,-14,-72);g.fill();g.fillStyle='#fff';g.beginPath();g.moveTo(-67,-80+s);g.quadraticCurveTo(-68,-94+s,-60,-104+s);g.quadraticCurveTo(-55,-93+s,-49,-87+s);g.closePath();g.fill()}
@@ -194,6 +198,56 @@ function plane(g,f,night){
     light('#ff5a4d',-32,32,.25+.75*Math.max(0,Math.sin(f.t*4)));light('#fff',-62,-34,.25+.75*Math.max(0,Math.sin(f.t*4+2)));light('#7dffa0',62,0,.8)}
   g.restore();
 }
+/* A striped hot air balloon with two passengers. */
+function balloon(g,f){
+  g.save();g.translate(f.x,f.y+Math.sin(f.t*.7)*11);g.rotate(Math.sin(f.t*.5)*.035);g.scale(1.2,1.2);g.lineCap=g.lineJoin='round';
+  const skin=(c,k)=>{g.fillStyle=c;g.beginPath();g.moveTo(-62*k,-14);g.bezierCurveTo(-62*k,-96,62*k,-96,62*k,-14);g.bezierCurveTo(62*k,24,24*k,44,15*k,66);g.lineTo(-15*k,66);g.bezierCurveTo(-24*k,44,-62*k,24,-62*k,-14);g.fill()};
+  g.strokeStyle='#6b4a2c';g.lineWidth=1.8;for(const x of[-12,-5,5,12]){g.beginPath();g.moveTo(x,64);g.lineTo(x*.95,92);g.stroke()}
+  g.fillStyle='#ffb52e';g.beginPath();g.ellipse(0,74,3.4,6+Math.sin(f.t*5)*1.5,0,0,TAU);g.fill();
+  skin('#e8453d',1);skin('#ffd35a',.8);skin('#2fa3a0',.56);skin('#fff3dc',.28);
+  g.fillStyle='rgba(20,20,60,.12)';g.beginPath();g.moveTo(62,-14);g.bezierCurveTo(62,24,24,44,15,66);g.lineTo(2,66);g.bezierCurveTo(30,30,42,-40,22,-70);g.bezierCurveTo(48,-62,62,-42,62,-14);g.fill();
+  for(const[x,c]of[[-5,'#5a3a22'],[6,'#d98032']]){g.fillStyle='#f7c9a0';g.beginPath();g.arc(x,88,4.6,0,TAU);g.fill();g.fillStyle=c;g.beginPath();g.arc(x,87,4.8,Math.PI,0);g.fill()}
+  g.fillStyle='#a8713f';g.beginPath();g.roundRect(-14,92,28,20,4);g.fill();g.fillStyle='#8a5a30';g.fillRect(-14,98,28,2.5);g.fillRect(-14,104,28,2.5);g.fillStyle='#c98d55';g.beginPath();g.roundRect(-16,90,32,5,2.5);g.fill();
+  g.restore();
+}
+/* An owl: a few slow beats, then a long glide. */
+function owl(g,f){
+  const c=f.t%4.2,up=c<1.9?Math.sin(c*TAU/.95):.12+Math.sin(f.t*2)*.05;
+  g.save();g.translate(f.x,f.y+Math.sin(f.t*.8)*16-up*4);g.scale(f.dir*1.45,1.45);g.lineCap=g.lineJoin='round';
+  const wing=(c1,c2,x,k)=>{g.save();g.translate(x,-3);g.scale(1,k);g.fillStyle=c1;g.beginPath();g.moveTo(9,0);g.quadraticCurveTo(4,-34,-14,-56);g.quadraticCurveTo(-24,-50,-23,-42);g.quadraticCurveTo(-31,-38,-27,-30);g.quadraticCurveTo(-33,-24,-26,-17);g.quadraticCurveTo(-26,-5,-14,1);g.closePath();g.fill();g.strokeStyle=c2;g.lineWidth=2.4;for(const[a,b]of[[-20,-41],[-23,-29],[-22,-17]]){g.beginPath();g.moveTo(-5,b*.32);g.lineTo(a,b);g.stroke()}g.restore()};
+  const k=Math.abs(up)<.14?.14*(up<0?-1:1):up;
+  wing('#6f5138','#5a402b',5,k);
+  g.fillStyle='#8a6848';g.beginPath();g.moveTo(-18,-4);g.lineTo(-40,-1);g.lineTo(-38,7);g.lineTo(-16,8);g.fill();
+  g.fillStyle='#a37d58';g.beginPath();g.ellipse(-2,1,23,11.5,-.05,0,TAU);g.fill();g.fillStyle='#d9bd95';g.beginPath();g.ellipse(2,5,16,7,-.05,0,TAU);g.fill();
+  g.fillStyle='#a37d58';g.beginPath();g.arc(23,-4,12.5,0,TAU);g.fill();g.beginPath();g.moveTo(14,-12);g.lineTo(15,-22);g.lineTo(22,-15);g.lineTo(29,-21);g.lineTo(32,-11);g.fill();
+  for(const x of[19.5,30]){g.fillStyle='#f1dfc0';g.beginPath();g.arc(x,-4,5.8,0,TAU);g.fill();g.fillStyle='#ffc93c';g.beginPath();g.arc(x+.4,-4,4,0,TAU);g.fill();g.fillStyle='#1c1420';g.beginPath();g.arc(x+.9,-4,2.2,0,TAU);g.fill()}
+  g.fillStyle='#e8a23a';g.beginPath();g.moveTo(23.5,-2);g.lineTo(27.5,-2);g.lineTo(25.8,4);g.fill();
+  wing('#8a6848','#6f5138',-3,k);g.restore();
+}
+/* Bats on quick, wandering wings. */
+function bats(g,f){
+  for(const b of f.birds){const u=Math.sin((f.t+b.o)*b.v*1.5),x=f.x-f.dir*b.x+Math.sin(f.t*1.9+b.o*3)*22,y=f.y+b.y+Math.sin(f.t*2.7+b.o*5)*26,w=b.s*2.1;
+    g.save();g.translate(x,y);g.rotate(Math.sin(f.t*2+b.o)*.16);g.fillStyle='#8079bd';
+    for(const d of[-1,1]){g.beginPath();g.moveTo(0,-w*.12);g.quadraticCurveTo(d*w*.5,-w*(.3+.55*u),d*w,-w*.5*u);g.quadraticCurveTo(d*w*.82,w*(.12-.3*u),d*w*.66,w*(.2-.24*u));g.quadraticCurveTo(d*w*.5,w*(.05-.16*u),d*w*.34,w*(.27-.1*u));g.quadraticCurveTo(d*w*.2,w*.14,0,w*.3);g.fill()}
+    g.fillStyle='#5f588f';g.beginPath();g.ellipse(0,0,w*.15,w*.27,0,0,TAU);g.fill();g.beginPath();g.moveTo(-w*.14,-w*.15);g.lineTo(-w*.12,-w*.42);g.lineTo(0,-w*.25);g.lineTo(w*.12,-w*.42);g.lineTo(w*.14,-w*.15);g.fill();g.restore()}
+}
+/* A sleigh and three reindeer, leaving a trail of sparkles. */
+function sleigh(g,f){
+  g.save();g.translate(f.x,f.y+Math.sin(f.t*.9)*22);g.scale(f.dir*1.12,1.12);g.rotate(-.06+Math.cos(f.t*.9)*-.05);g.lineCap=g.lineJoin='round';
+  for(let i=0;i<26;i++){const a=(f.t*.7+i*.381)%1,x=-268-a*300,y=16+Math.sin(i*2.4)*22+a*34,k=(1-a)*(3+i%3*1.6);g.fillStyle=`rgba(255,${220+i%2*24},${i%3?150:230},${(1-a)*.95})`;g.beginPath();for(let j=0;j<8;j++){const t=j*Math.PI/4,q=j%2?k*.32:k*1.5;g.lineTo(x+Math.sin(t)*q,y-Math.cos(t)*q)}g.fill()}
+  const ln=(c,w,...q)=>{g.strokeStyle=c;g.lineWidth=w;g.beginPath();g.moveTo(q[0],q[1]);for(let i=2;i<q.length;i+=2)g.lineTo(q[i],q[i+1]);g.stroke()};
+  const el=(c,x,y,a,b,t)=>{g.fillStyle=c;g.beginPath();g.ellipse(x,y,a,b,t||0,0,TAU);g.fill()};
+  ln('#e8c060',1.8,-14,-9,-206,-6);
+  for(let i=0;i<3;i++){const x=-i*64,p=f.t*9+i*1.3,h=Math.sin(p)*3;g.save();g.translate(x,h);
+    for(const[a,q,c]of[[-17,.5,'#8d6843'],[11,2.1,'#8d6843'],[-14,0,'#b98a5e'],[14,1.6,'#b98a5e']]){const w=Math.sin(p+q)*11;ln(c,4,a,5,a+w*.55,15,a+w,24)}
+    el('#c89a6c',0,0,21,9.5,-.05);el('#fff1dc',-21,-4,4,3);ln('#c89a6c',9,15,-3,25,-18);el('#c89a6c',31,-21,9,5.6,.28);el('#4a3322',39,-18.5,2.4,2.2);el('#24180f',31.5,-23,1.4,1.7);ln('#c89a6c',3.5,23,-24,18,-27);
+    ln('#ead2ac',2.4,26,-25,20,-37,23,-45);ln('#ead2ac',2.2,21.5,-34,13,-39);ln('#ead2ac',2.4,28,-26,30,-38,36,-44);ln('#ead2ac',2.2,30,-36,38,-36);ln('#d8352a',4,17,-9,22,-6);el('#ffd23f',20.5,-4,2.4,2.4);g.restore()}
+  el('#8a5a34',-248,-24,21,20);ln('#6f4527',3,-256,-42,-242,-42);
+  g.fillStyle='#d8352a';g.beginPath();g.moveTo(-272,-26);g.quadraticCurveTo(-276,12,-250,12);g.lineTo(-206,12);g.quadraticCurveTo(-186,10,-184,-14);g.quadraticCurveTo(-196,-2,-210,-6);g.lineTo(-250,-6);g.quadraticCurveTo(-264,-10,-272,-26);g.fill();ln('#ffd98a',3,-271,-25,-263,-10,-250,-6,-210,-6);
+  ln('#ffd98a',3.6,-272,26,-196,26);g.beginPath();g.arc(-196,14,12,Math.PI/2,-.5,true);g.stroke();for(const x of[-256,-214])ln('#ffd98a',3,x,12,x,26);
+  el('#c62d28',-218,-16,14,15);el('#fff',-215,-29,9.5,9);el('#f7c9a0',-213,-35,7,6.5);g.fillStyle='#d8352a';g.beginPath();g.moveTo(-222,-39);g.quadraticCurveTo(-219,-53,-232,-50);g.quadraticCurveTo(-213,-60,-205,-39);g.fill();ln('#fff',4.5,-222,-39,-205,-39);el('#fff',-233,-49,3.6,3.6);ln('#c62d28',6,-214,-19,-202,-12);el('#2f7d4f',-200,-11,3.8,3.8);
+  g.restore();
+}
 /* The jagged line of one bolt, with a few forks: a list of paths. */
 function jag(x,y,to){
   const main=[[x,y]],all=[main];while(y<to){y+=rnd(26,52);x+=rnd(-38,38);main.push([x,y]);
@@ -210,9 +264,9 @@ function jag(x,y,to){
      intensity amount of weather, 0.3 to 2 (1)
      wind      wind speed that brings leaves, in the weather entity's own unit (20 mph)
      dry       let someone drop by when there is nothing to clean (true)
-     flyovers  birds and aeroplanes in dry weather (true)
+     flyovers  birds, aeroplanes, rainbows and other things in the sky (true)
      lightning bolts and a soft glow in thunderstorms (true)
-     demo      false, 'cycle', or a fixed 'rain' | 'pour' | 'storm' | 'snow' | 'blizzard' | 'sleet' | 'wind' | 'sun' | 'polish' | 'stars'
+     demo      false, 'cycle', or a fixed 'rain' | 'pour' | 'storm' | 'snow' | 'blizzard' | 'sleet' | 'fog' | 'wind' | 'rainbow' | 'sun' | 'polish' | 'stars'
      fps       show the measured speed (false) */
 function create(options){
 const o=Object.assign({cleaner:true,dry:true,character:'person',random_from:EVERYDAY,seasonal:true,visits:[5,10],intensity:1,wind:null,flyovers:true,lightning:true,demo:false,fps:false},options),DEMO=!!o.demo;
@@ -220,12 +274,13 @@ const o=Object.assign({cleaner:true,dry:true,character:'person',random_from:EVER
 const soon=()=>DEMO?6:Math.min(rnd(15,30),o.visits[0]*60);
 const later=()=>DEMO?14:rnd(o.visits[0],o.visits[1])*60;
 const still=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches);
-let W=1280,scene='none',gust=false,mph=0,T=0,since=0,calm=0,next=soon(),due=0,turn=Math.random()*2|0,level=0,host=null,raf=0,last=0,slow=0,fps=0,demoI=-1,demoT=99,seen=true,sky='',night=false,task='',wait=0,shine=[],meteor=null,storm=false,bolt=null,nextBolt=3,fly=null,flown=Math.random()*2|0,dueFly=0,nextFly=DEMO?1.5:rnd(4,10),dusky=false;
+let W=1280,scene='none',gust=false,mph=0,T=0,since=0,calm=0,next=soon(),due=0,turn=Math.random()*2|0,level=0,host=null,raf=0,last=0,slow=0,fps=0,demoI=-1,demoT=99,seen=true,sky='',night=false,task='',wait=0,shine=[],meteor=null,storm=false,bolt=null,nextBolt=3,fly=null,flown=Math.random()*20|0,shown='',bowTimer=0,dueFly=0,nextFly=DEMO?1.5:rnd(4,10),dusky=false;
 const back=cv(8,8),front=cv(8,8),B=back.getContext('2d'),C=front.getContext('2d'),mist=cv(320,200),M=mist.getContext('2d');
 back.style.cssText=front.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+const bow=cv(8,8);bow.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:0;transition:opacity 5s';
 const wet=()=>scene==='rain'||scene==='pour',sleet=()=>scene==='sleet',snowy=()=>scene==='snow'||sleet(),windy=()=>gust&&!snowy(),blizzard=()=>scene==='snow'&&gust,
   /* Birds keep to calm daylight; aeroplanes go up in any dry weather they can be seen in. */
-  open=()=>o.flyovers&&!still&&scene==='none'&&(DEMO?!!task:!!sky&&!/fog|exceptional/.test(sky)),amount=()=>LEVELS[level][1]*o.intensity;
+  open=()=>o.flyovers&&!still&&scene==='none'&&(DEMO?!!task:!!sky&&!/exceptional/.test(sky)),amount=()=>LEVELS[level][1]*o.intensity;
 
 /* ---------- weather state ---------- */
 let streaks=[],drops=[],flakes=[],snowH=[],snowT=[],air=[],ground=[],bits=[],puffs=[],N=129;
@@ -247,7 +302,7 @@ function reset(){
 }
 
 /* ---------- the cleaner ---------- */
-const P={on:false,who:'person',k:'',x:0,ph:0,t:0,mode:'',bx:0,by:0,py:0,a:1,lean:0,wave:0,load:0,sit:0,op:0,rub:0};
+const P={on:false,who:'person',k:'',x:0,ph:0,t:0,mode:'',bx:0,by:0,py:0,a:1,lean:0,wave:0,load:0,sit:0,op:0,rub:0,hop:0,jump:0,hail:0};
 /* The job for a dry spell. */
 const spare=()=>task||(night?(/clear|partly/.test(sky)?'stars':'polish'):sky==='sunny'?(turn%3===2?'polish':'sun'):sky==='partlycloudy'&&turn%2?'sun':'polish');
 let was='';
@@ -256,11 +311,11 @@ function pick(jobs){
   if(o.character!=='random')return o.character;
   const all=(o.random_from&&o.random_from.length?o.random_from:EVERYDAY).filter(n=>NAMES[n]),fresh=all.filter(n=>n!==was);return(fresh.length?fresh:all)[Math.random()*(fresh.length||all.length)|0]||'person';
 }
-function send(){due=0;if(!o.cleaner)return;const jobs=[wet()&&'wet',snowy()&&'snow',windy()&&'wind'].filter(Boolean);let choices=jobs.length;if(!jobs.length&&o.dry&&(sky||task)){jobs.push(spare());choices=2}if(P.on||!jobs.length)return;Object.assign(P,{on:true,who:was=pick(choices),k:jobs[turn%jobs.length],x:-150,t:0,mode:'job',bx:0,by:300,py:300,a:.95,lean:0,wave:0,load:0,sit:0,op:0,rub:0})}
+function send(){due=0;if(!o.cleaner)return;const jobs=[wet()&&'wet',snowy()&&'snow',scene==='fog'&&'fog',windy()&&'wind'].filter(Boolean);let choices=jobs.length;if(!jobs.length&&o.dry&&(sky||task)){jobs.push(spare());choices=2}if(P.on||!jobs.length)return;Object.assign(P,{on:true,who:was=pick(choices),k:jobs[turn%jobs.length],x:-150,t:0,mode:'job',bx:0,by:300,py:300,a:.95,lean:0,wave:0,load:0,sit:0,op:0,rub:0,hop:0,jump:0,hail:0,stop:0})}
 function stepP(dt){
   if(!P.on)return;P.t+=dt;let sp=0;const job=P.mode==='job';
-  if(DRY.includes(P.k))sp=relax(dt);
-  else   if(job){
+  if(DRY.includes(P.k)||P.k==='fog')sp=relax(dt);
+  else if(job){
     if(P.k==='wet'){sp=92;P.py=P.by;const c=(P.t%3.2)/3.2,e=(1-Math.cos(c*TAU))/2;P.by=lerp(30,785,e);P.bx=P.x+150;wipe()}
     if(P.k==='snow'){const c=(P.t%1.25)/1.25,into=blizzard()?.17:0;
       if(c<.5){sp=into?160:190;P.a=lerp(P.a,.95,dt*12);P.lean=lerp(P.lean,.16+into,dt*8);P.load=Math.min(1,P.load+dt*2.5)}
@@ -274,11 +329,20 @@ function stepP(dt){
     if(P.t>2.4)P.mode='exit';
   }else{P.wave=lerp(P.wave,0,dt*6);sp=135;P.bx=P.x+80;if(P.k==='snow'){P.a=lerp(P.a,.95,dt*8);dig()}if(P.k==='wind')blow(dt);
     if(P.x>W+150){P.on=false;calm=2.5;next=later();turn++}}
+  /* Thunder makes them jump, and they stop to wave at a passing plane, balloon or sleigh. */
+  if(P.jump>0){P.jump=Math.max(0,P.jump-dt);P.hop=Math.sin(Math.PI*P.jump/.5)*46}else P.hop=0;
+  if(P.mode!=='wave'&&P.mode!=='exit'&&!P.sit&&!wet()&&!snowy()){if(P.hail>0){P.hail-=dt;P.wave=lerp(P.wave,1,dt*8);sp=0}else P.wave=lerp(P.wave,0,dt*7)}
   P.moving=sp>0;P.x+=sp*dt;P.ph+=sp*dt/21;
 }
 /* Dry days: walk on, do the job, wave, walk off. Gives the walking speed. */
 function relax(dt){
   const go=m=>{P.mode=m;P.t=0},to=(k,v,f)=>{P[k]=lerp(P[k],v,dt*f)};let sp=0;
+  if(P.k==='fog'){
+    if(P.mode==='job'){sp=74;if(P.x>=W*[.3,.66][P.stop||0])go('peer')}
+    else if(P.mode==='peer'){to('op',1,4);if(P.t>3.6){P.stop=(P.stop||0)+1;go(P.stop>1?'wave':'job')}}
+    else if(P.mode==='wave'){to('wave',1,7);to('op',.4,4);if(P.t>2)go('exit')}
+    else{to('wave',0,6);sp=100;if(P.x>W+190){P.on=false;P.stop=0;next=later();turn++}}
+    if(P.mode==='job'||P.mode==='exit')to('op',0,4);return sp}
   if(P.mode==='job'){sp=120;
     if(P.k==='polish'){const next=[.2,.5,.78][P.stop||0]*W;if(P.x>=next)go('rub')}
     else if(P.x>=W*(P.k==='sun'?.5:.34))go('open')}
@@ -308,23 +372,31 @@ function blow(dt){
 }
 
 /* ---------- things in the sky ---------- */
+const festive=()=>{const d=new Date();return d.getMonth()===11&&d.getDate()<27};
 function launch(){
-  dueFly=0;if(!open())return;const birds=!night&&!gust&&flown++%2===0,dir=Math.random()<.5?1:-1;
-  fly={k:birds?'birds':'plane',dir,t:0,y:birds?rnd(120,330):rnd(130,250),v:birds?rnd(105,140):rnd(88,110),x:dir>0?-90:W+90,
-    birds:birds?Array.from({length:rnd(5,10)|0},(_,i)=>({x:Math.ceil(i/2)*rnd(44,58),y:Math.ceil(i/2)*(i%2?-1:1)*rnd(20,32),s:rnd(17,25),v:rnd(8,10.5),o:rnd(0,3.4)})):null};
+  dueFly=0;if(!open())return;
+  /* Mostly birds and aeroplanes. Every fifth thing is a surprise. */
+  const fine=DEMO?task==='sun':/sunny|partlycloudy/.test(sky),
+    day=DEMO?['birds','plane',fine?'balloon':'birds']:['birds','plane','birds','plane',fine?'balloon':'birds'],
+    dark=DEMO?['sleigh','owl','plane','bats']:['plane','owl','plane','bats',festive()?'sleigh':'plane'],
+    list=gust?['plane']:night?dark:day,k=list[flown++%list.length],dir=Math.random()<.5?1:-1,few=k==='birds'||k==='bats';
+  const[y0,y1,v0,v1,edge]={birds:[120,330,105,140,90],plane:[130,250,88,110,90],balloon:[150,270,30,38,110],owl:[180,360,95,120,90],bats:[150,340,120,150,90],sleigh:[150,280,118,135,90]}[k];
+  fly={k,dir,t:0,y:rnd(y0,y1),v:rnd(v0,v1),x:dir>0?-edge:W+edge,
+    birds:few?Array.from({length:k==='bats'?rnd(4,7)|0:rnd(5,10)|0},(_,i)=>({x:Math.ceil(i/2)*rnd(44,58)*(k==='bats'?1.5:1),y:Math.ceil(i/2)*(i%2?-1:1)*rnd(20,32)*(k==='bats'?1.6:1),s:rnd(17,25),v:rnd(8,10.5),o:rnd(0,3.4)})):null};
 }
 function stepSky(dt){
   if(fly){fly.t+=dt;fly.x+=fly.dir*fly.v*dt;fly.y-=fly.k==='plane'?dt*2.5:0;
-    const tail=fly.k==='plane'?(night?90:640):380;if(fly.dir>0?fly.x>W+tail:fly.x<-tail){fly=null;nextFly=DEMO?rnd(3,6):rnd(40,90)}}
+    if(P.on&&!fly.birds&&fly.k!=='owl'&&!fly.met&&Math.abs(fly.x-P.x)<330&&P.x>110&&P.x<W-110&&!P.sit&&P.mode!=='wave'&&P.mode!=='exit'){fly.met=1;P.hail=2.3}
+    const tail={plane:night?90:640,sleigh:660,balloon:110,owl:90}[fly.k]||380;if(fly.dir>0?fly.x>W+tail:fly.x<-tail){fly=null;nextFly=DEMO?rnd(3,6):rnd(40,90)}}
   else if(open()){dueFly=dueFly||Date.now()+nextFly*1000;if(Date.now()>=dueFly)launch()}
   /* One strike at a time, never less than five seconds apart and each a single slow fade: no strobing. */
   if(storm&&o.lightning&&!still){if(bolt){bolt.t+=dt;if(bolt.t>.9)bolt=null}
-    nextBolt-=dt;if(nextBolt<=0){nextBolt=DEMO?rnd(5,7):rnd(7,20);const x=rnd(W*.12,W*.88);bolt={t:0,x,y:rnd(60,130),paths:Math.random()<.68?jag(x,rnd(40,90),rnd(430,660)):[]}}}
+    nextBolt-=dt;if(nextBolt<=0){nextBolt=DEMO?rnd(5,7):rnd(7,20);const x=rnd(W*.12,W*.88);bolt={t:0,x,y:rnd(60,130),paths:Math.random()<.68?jag(x,rnd(40,90),rnd(430,660)):[]};if(P.on&&P.mode!=='exit')P.jump=.5}}
   else bolt=null;
 }
 const glow=()=>bolt?bolt.t<.09?bolt.t/.09:Math.pow(1-(bolt.t-.09)/.81,2):0;
 function drawSky(){
-  if(fly)fly.k==='birds'?flock(B,fly):plane(B,fly,night);
+  if(fly)({birds:flock,plane,balloon,owl,bats,sleigh})[fly.k](B,fly,night);
   const a=glow();if(a>.01){
     const g=B.createRadialGradient(bolt.x,bolt.y,20,bolt.x,bolt.y,760);g.addColorStop(0,`rgba(214,224,255,${.5*a})`);g.addColorStop(.45,`rgba(176,192,245,${.2*a})`);g.addColorStop(1,'rgba(160,176,235,0)');B.fillStyle=g;B.fillRect(0,0,W,H);
     B.lineCap=B.lineJoin='round';for(const[c,w]of[[`rgba(170,188,255,${.35*a})`,17],[`rgba(255,255,255,${Math.min(1,a*1.3)})`,4.5]]){B.strokeStyle=c;bolt.paths.forEach((q,i)=>{B.lineWidth=i?w*.55:w;B.beginPath();q.forEach(([x,y],k)=>k?B.lineTo(x,y):B.moveTo(x,y));B.stroke()})}}
@@ -339,6 +411,34 @@ function drawBlizzard(){
   for(const f of flakes){const l=9+f.r*4.5;B.globalAlpha=.42+f.r*.09;B.drawImage(streakS,f.x,f.y-l*.32,l,l*.42)}
   B.globalAlpha=.9;for(let i=0;i<flakes.length;i+=9){const f=flakes[i],q=f.r*1.5+2;B.drawImage(flakeS,f.x-q,f.y+9,q*2,q*2)}
   B.globalAlpha=1;
+}
+
+/* Banks of fog, thinning out around the lantern. */
+const fogS=cv(256,96);{const g=fogS.getContext('2d');for(let i=0;i<9;i++){const x=38+i*22.5,y=48+Math.sin(i*2.1)*13,q=30+i*7%13,l=g.createRadialGradient(x,y,1,x,y,q);l.addColorStop(0,'rgba(233,239,246,.42)');l.addColorStop(1,'rgba(233,239,246,0)');g.fillStyle=l;g.fillRect(x-q,y-q,q*2,q*2)}}
+const fogBanks=(g,n,y0,y1,a,v)=>{for(let i=0;i<n;i++){const w=1050+i*157%430,d=i%2?-1:1,x=((T*(v+i*4)*d+i*611)%(W+w)+W+w)%(W+w)-w;g.globalAlpha=a*(.82+.18*Math.sin(T*.3+i*2));g.drawImage(fogS,x,y0+(y1-y0)*i/Math.max(1,n-1)+Math.sin(T*.25+i)*16,w,330)}g.globalAlpha=1};
+const lamp=()=>P.on&&P.k==='fog'?[P.x+1.25*lerp(37,42,P.op),F+1.25*(lerp(-88,-122,P.op)+25)]:null;
+/* Fog is soft, so each layer is put together at an eighth of the size and stretched. */
+const low=[cv(8,8),cv(8,8)];
+function drawFog(){
+  const a=night?.5:1,l=lamp();
+  [B,C].forEach((out,i)=>{const c=low[i],w=Math.ceil(W/8);if(c.width!==w||c.height!==H/8){c.width=w;c.height=H/8}
+    const g=c.getContext('2d');g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,w,H/8);g.setTransform(.125,0,0,.125,0,0);
+    if(i)fogBanks(g,3,300,600,.9*a,19);else{g.fillStyle=`rgba(222,230,240,${.24*a})`;g.fillRect(0,0,W,H);fogBanks(g,5,-30,560,.95*a,13)}
+    if(l){const q=g.createRadialGradient(l[0],l[1],30,l[0],l[1],270);q.addColorStop(0,'rgba(0,0,0,.9)');q.addColorStop(1,'rgba(0,0,0,0)');g.globalCompositeOperation='destination-out';g.fillStyle=q;g.fillRect(l[0]-270,l[1]-270,540,540);g.globalCompositeOperation='source-over'}
+    out.drawImage(c,0,0,w*8,H)});
+  if(!l)return;
+  const f=1+Math.sin(T*7)*.025+Math.sin(T*3.1)*.03,q=C.createRadialGradient(l[0],l[1],4,l[0],l[1],250*f);q.addColorStop(0,'rgba(255,214,120,.75)');q.addColorStop(.25,'rgba(255,196,96,.34)');q.addColorStop(1,'rgba(255,190,90,0)');C.fillStyle=q;C.fillRect(l[0]-265,l[1]-265,530,530);
+}
+/* The rainbow has a canvas of its own: painted once, faded by the browser, so it costs nothing to leave up. */
+function rainbow(){
+  clearTimeout(bowTimer);const now=Date.now(),on=!!host&&o.flyovers&&(DEMO?shown==='rainbow':now<RAIN.until&&!night&&(scene==='none'));
+  if(!on){bow.style.opacity=0;if(bow.isConnected)bowTimer=setTimeout(()=>bow.remove(),5200);return}
+  if(!DEMO)bowTimer=setTimeout(rainbow,RAIN.until-now+50);
+  if(!bow.isConnected||bow.width!==Math.round(W/2)){bow.width=Math.round(W/2);bow.height=H/2;const g=bow.getContext('2d'),x=W*.26,y=H*.43,q=Math.min(W*.22,H*.36);
+    ['232,69,61','245,140,50','252,214,70','92,190,96','64,150,226','74,92,196','146,88,190'].forEach((c,i)=>{g.strokeStyle=`rgba(${c},.6)`;g.lineWidth=9.6;g.beginPath();g.arc(x,y,q-i*8.4,Math.PI,0);g.lineTo(x+q-i*8.4,H/2);g.moveTo(x-q+i*8.4,y);g.lineTo(x-q+i*8.4,H/2);g.stroke()});
+    g.globalCompositeOperation='destination-out';const f=g.createLinearGradient(0,H*.14,0,H*.5);f.addColorStop(0,'rgba(0,0,0,.12)');f.addColorStop(1,'rgba(0,0,0,1)');g.fillStyle=f;g.fillRect(0,0,bow.width,bow.height);g.globalCompositeOperation='source-over';
+    host.insertBefore(bow,back);bow.style.opacity=0;void bow.offsetWidth}
+  bow.style.opacity=1;
 }
 
 /* ---------- simulation ---------- */
@@ -399,6 +499,7 @@ function draw(){
     for(let i=0;i<5;i++){const x=(T*(330+i*40)+i*430)%(W+720)-350,y=130+i*125+Math.sin(T+i)*16;B.beginPath();B.moveTo(x,y);B.bezierCurveTo(x+90,y-26,x+150,y+22,x+250,y);if(i%2)B.arc(x+250,y-17,17,Math.PI/2,-Math.PI*.8,true);B.stroke()}
     air.forEach(l=>{if(!l.b)leaf(B,l)});ground.forEach(l=>leaf(C,l,1))}
   if(meteor){const m=meteor,g=B.createLinearGradient(m.x,m.y,m.x-190,m.y-70);g.addColorStop(0,'rgba(255,255,255,.95)');g.addColorStop(1,'rgba(255,255,255,0)');B.strokeStyle=g;B.lineWidth=4;B.lineCap='round';B.globalAlpha=Math.min(1,m.l*2.5);B.beginPath();B.moveTo(m.x,m.y);B.lineTo(m.x-190,m.y-70);B.stroke();B.globalAlpha=1}
+  if(scene==='fog')drawFog();
   if(P.on&&P.k==='sun')beach(C,P.x,P.op);
   if(P.on)cleaner(C,P,T,o);
   for(const z of shine){const k=z.s*Math.sin(Math.min(1,z.l/1.1)*Math.PI);C.fillStyle='rgba(255,255,255,.95)';C.beginPath();for(let i=0;i<8;i++){const a=i*Math.PI/4,q=i%2?k*.26:k;C.lineTo(z.x+Math.sin(a)*q,z.y-Math.cos(a)*q)}C.fill()}
@@ -406,6 +507,7 @@ function draw(){
     const g=C.createLinearGradient(0,F-100,0,H);g.addColorStop(0,'#fff');g.addColorStop(1,'#c9dcf2');C.fillStyle=g;C.beginPath();C.moveTo(0,H+5);
     for(let i=0;i<N;i++)C.lineTo(i*DX,F+6-snowH[i]);C.lineTo(W,H+5);C.fill();
     C.strokeStyle='rgba(120,160,210,.35)';C.lineWidth=2;C.beginPath();let pen=0;for(let i=0;i<N;i++){if(snowH[i]<25){pen=0;continue}const y=F+16-snowH[i]*.62+Math.sin(i*.3)*3;pen?C.lineTo(i*DX,y):C.moveTo(i*DX,y);pen=1}C.stroke()}
+  if(scene==='fog')fogBanks(C,1,640,640,night?.35:.6,26);
   if(blizzard())banks(C,1,.55);
   air.forEach(l=>{if(l.b)leaf(C,l)});
   for(const b of bits){C.fillStyle=b.water?'rgba(205,228,250,.85)':'#fff';C.beginPath();C.arc(b.x,b.y,b.r,0,TAU);C.fill()}
@@ -432,7 +534,8 @@ function frame(t){
   if(idle()){cancelAnimationFrame(raf);raf=0;start();return} /* nothing left to draw: rest until the next visit */
   if(o.fps){C.fillStyle='#000';C.fillRect(W/2-190,6,380,34);C.fillStyle='#fff';C.font='20px sans-serif';C.fillText(`${scene}${gust?' wind':''} ${fps.toFixed(0)}fps level ${level} ${C.canvas.width}x${C.canvas.height} ${host.clientWidth}`,W/2-180,30)}
 }
-const show=k=>{task=DRY.includes(k)?k:'';storm=k==='storm';scene=k==='wind'||task?'none':storm?'pour':k==='blizzard'?'snow':k;gust=k==='wind'||k==='blizzard';mph=gust?40:0;night=k==='stars'||k!=='sun'&&dusky;next=6;dueFly=0;nextFly=1.5;reset()};
+const lit=k=>k==='sun'||k==='rainbow';
+const show=k=>{shown=k;task=DRY.includes(k)?k:k==='rainbow'?'polish':'';storm=k==='storm';scene=k==='wind'||task?'none':storm?'pour':k==='blizzard'?'snow':k;gust=k==='wind'||k==='blizzard';mph=gust?40:0;night=k==='stars'||!lit(k)&&dusky;next=6;dueFly=0;nextFly=1.5;reset();rainbow()};
 function start(){if(raf&&!still)return;clearTimeout(wait);cancelAnimationFrame(raf);raf=0;if(host&&still&&!idle()){for(let i=0;i<200;i++){P.on=false;since=0;step(.03)}draw()}
   else if(host&&seen&&(o.demo==='cycle'||!idle())){last=performance.now();raf=requestAnimationFrame(frame)}
   else{wipeAll();if(!host||!seen||still||!idle())return;
@@ -447,18 +550,20 @@ const io=window.IntersectionObserver?new IntersectionObserver(e=>{seen=e[e.lengt
 if(DEMO&&o.demo!=='cycle')show(o.demo);
 return{
   /* Puts the falling weather behind `info` and the glass, drifts and cleaner in front of it. */
-  attach(wrap,info){if(!host){next=P.on?Math.min(3,soon()):soon();P.on=false;P.stop=0;shine=[];meteor=fly=bolt=null;due=since=dueFly=0;nextFly=DEMO?1.5:rnd(4,10)}host=wrap;wrap.insertBefore(back,info);wrap.appendChild(front);for(const x of[ro,io])if(x){x.disconnect();x.observe(wrap)}size();start()},
+  attach(wrap,info){if(!host){next=P.on?Math.min(3,soon()):soon();P.on=false;P.stop=0;shine=[];meteor=fly=bolt=null;due=since=dueFly=0;nextFly=DEMO?1.5:rnd(4,10)}host=wrap;wrap.insertBefore(back,info);wrap.appendChild(front);for(const x of[ro,io])if(x){x.disconnect();x.observe(wrap)}size();rainbow();start()},
   /* Call whenever the weather entity changes. */
   set(cond,speed,unit,dark){
-    if(DEMO){dusky=!!dark;if(o.demo!=='cycle')night=task==='stars'||task!=='sun'&&dusky;return}const first=!sky;storm=/lightning/.test(cond||'');sky=/^(unavailable|unknown)?$/.test(cond||'')?'':cond;night=dark===undefined?cond==='clear-night':!!dark;
+    if(DEMO){dusky=!!dark;if(o.demo!=='cycle')night=shown==='stars'||!lit(shown)&&dusky;return}const first=!sky;storm=/lightning/.test(cond||'');sky=/^(unavailable|unknown)?$/.test(cond||'')?'':cond;night=dark===undefined?cond==='clear-night':!!dark;
     const k={'km/h':.6214,'m/s':2.237,kn:1.151,'ft/s':.6818}[unit]||1,min=o.wind?o.wind*k:20;mph=(parseFloat(speed)||0)*k;
     const s=SCENES[cond]||'none',g=/^windy/.test(cond)||mph>=(gust?min*.85:min);
-    if(s===scene&&g===gust){if(first&&sky)start();return}
-    const same=s===scene;scene=s;gust=g;if(!same||!g&&!snowy())reset();else counts();if(idle()){cancelAnimationFrame(raf);raf=0}start();
+    /* A rainbow for five minutes when daytime rain gives way to dry weather. */
+    const now=Date.now();if(s==='rain'||s==='pour')RAIN.seen=now;else if(sky&&s==='none'&&!night&&RAIN.seen){if(now-RAIN.seen<54e5)RAIN.until=now+3e5;RAIN.seen=0}
+    if(s===scene&&g===gust){rainbow();if(first&&sky)start();return}
+    const same=s===scene;scene=s;gust=g;if(!same||!g&&!snowy())reset();else counts();rainbow();if(idle()){cancelAnimationFrame(raf);raf=0}start();
   },
   /* Sends the cleaner in now. */
   send(){since=due=0;send();start()},
-  stop(){cancelAnimationFrame(raf);clearTimeout(wait);raf=0;host=null;for(const x of[ro,io])if(x)x.disconnect()}
+  stop(){cancelAnimationFrame(raf);clearTimeout(wait);clearTimeout(bowTimer);bow.remove();raf=0;host=null;for(const x of[ro,io])if(x)x.disconnect()}
 };
 }
 
@@ -499,7 +604,7 @@ ha-card{display:block;position:relative;overflow:hidden;height:100%;min-height:v
 @media (prefers-reduced-motion:reduce){.star,.sun,.cloud{animation:none}.cloud{left:var(--rest)}}`;
 
 const DEFAULTS={flyovers:true,lightning:true,sun_entity:'sun.sun',show_clock:true,show_date:true,show_weather:true,cleaner:true,dry:true,character:'person',seasonal:true,visit_min:5,visit_max:10,intensity:1,demo:'off',show_fps:false};
-const DEMOS=['off','cycle','rain','pour','storm','snow','blizzard','sleet','wind',...DRY];
+const DEMOS=['off','cycle','rain','pour','storm','snow','blizzard','sleet','fog','wind','rainbow',...DRY];
 /* Turns card settings into options for create(). */
 const sceneOptions=c=>{c=Object.assign({},DEFAULTS,c);const lo=Number(c.visit_min)||5;return{cleaner:c.cleaner!==false,dry:c.dry!==false,flyovers:c.flyovers!==false,lightning:c.lightning!==false,character:c.character,random_from:c.random_from,seasonal:c.seasonal!==false,skin:c.skin,hair:c.hair,raincoat:c.raincoat,winter_coat:c.winter_coat,jumper:c.jumper,
   visits:[lo,Math.max(lo,Number(c.visit_max)||10)],intensity:clamp(Number(c.intensity)||1,.3,2),wind:c.wind_threshold?Number(c.wind_threshold):null,demo:c.demo!=='off'&&DEMOS.includes(c.demo)?c.demo:false,fps:!!c.show_fps}};
@@ -512,7 +617,7 @@ class WeatherCleanerCard extends HTMLElement{
   static getStubConfig(hass){return{entity:Object.keys(hass.states).find(e=>e.startsWith('weather.'))||'weather.home'}}
   static getConfigForm(){
     const flag=name=>({name,selector:{boolean:{}}}),num=(name,min,max,step,unit)=>({name,selector:{number:{min,max,step,mode:'box',unit_of_measurement:unit}}});
-    const labels={entity:'Weather entity',height:'Height (for example 100vh)',show_clock:'Show clock',show_date:'Show date',show_weather:'Show temperature and condition',cleaner:'Show the cleaner',dry:'Visits on dry days',flyovers:'Birds and aeroplanes',lightning:'Lightning flashes',character:'Who comes to clean',random_from:'Random picks from',seasonal:'Seasonal guests',skin:'Skin colour',hair:'Hair colour',raincoat:'Raincoat colour',winter_coat:'Winter coat colour',jumper:'Jumper colour',visit_min:'Shortest time between visits',visit_max:'Longest time between visits',intensity:'Amount of weather',wind_threshold:'Wind speed that brings leaves',demo:'Demo',show_fps:'Show speed (frames per second)'};
+    const labels={entity:'Weather entity',height:'Height (for example 100vh)',show_clock:'Show clock',show_date:'Show date',show_weather:'Show temperature and condition',cleaner:'Show the cleaner',dry:'Visits on dry days',flyovers:'Things in the sky',lightning:'Lightning flashes',character:'Who comes to clean',random_from:'Random picks from',seasonal:'Seasonal guests',skin:'Skin colour',hair:'Hair colour',raincoat:'Raincoat colour',winter_coat:'Winter coat colour',jumper:'Jumper colour',visit_min:'Shortest time between visits',visit_max:'Longest time between visits',intensity:'Amount of weather',wind_threshold:'Wind speed that brings leaves',demo:'Demo',show_fps:'Show speed (frames per second)'};
     const names=list=>list.map(value=>({value,label:NAMES[value]||'Random'})),paint=name=>({name,selector:{color_rgb:{}}});
     const help={seasonal:'Santa in December, the Easter Bunny at Easter and a ghost at Halloween, taking turns with your choice.',random_from:'Leave empty for the little person, robot, penguin, fox and bear.',wind_threshold:'In the unit your weather entity uses. Leave empty for 20 mph.',demo:'Shows a scene whatever the real weather is.'};
     return{schema:[{name:'entity',required:true,selector:{entity:{filter:{domain:'weather'}}}},{name:'height',selector:{text:{}}},
@@ -585,7 +690,7 @@ class WeatherCleanerCard extends HTMLElement{
     this._sky(this._phase(),st.state);this._scene.set(st.state,a.wind_speed,a.wind_speed_unit,this._phase()==='night');this._tick();
   }
   _sky(phase,cond){
-    const d=this._config.demo;if(d!=='off')cond={cycle:'cloudy',rain:'rainy',pour:'pouring',storm:'lightning-rainy',snow:'snowy',blizzard:'snowy',sleet:'snowy-rainy',wind:'partlycloudy',sun:'sunny',polish:'cloudy',stars:'clear-night'}[d];if(d==='sun')phase='day';if(d==='stars')phase='night';
+    const d=this._config.demo;if(d!=='off')cond={cycle:'cloudy',rain:'rainy',pour:'pouring',storm:'lightning-rainy',snow:'snowy',blizzard:'snowy',sleet:'snowy-rainy',fog:'fog',wind:'partlycloudy',rainbow:'partlycloudy',sun:'sunny',polish:'cloudy',stars:'clear-night'}[d];if(d==='sun'||d==='rainbow')phase='day';if(d==='stars')phase='night';
     const key=phase+cond;if(key===this._key)return;this._key=key;
     const wet=!!SCENES[cond],few=cond==='partlycloudy',cloudy=wet||few||/cloudy|fog|windy|exceptional/.test(cond),out=[];
     this._el.bg.style.background=phase==='day'&&/lightning/.test(cond)?SKY.storm:phase==='day'&&(wet||cond==='cloudy'||cond==='fog')?SKY.grey:SKY[phase];
@@ -694,7 +799,7 @@ const CHOICES={
   start_after:['Starts after',[[1,'1 min'],[2,'2 min'],[5,'5 min'],[10,'10 min'],[15,'15 min'],[30,'30 min']]],
   visits:['Someone visits',[[[.75,1.5],'Very often'],[[2,4],'Often'],[[5,10],'Normally'],[[15,30],'Rarely']]],
   intensity:['Amount of weather',[[.5,'Light'],[1,'Normal'],[1.6,'Heavy']]]};
-const SWITCHES={cleaner:'Someone comes to clean',dry:'Visits on dry days too',flyovers:'Birds and aeroplanes',lightning:'Lightning flashes',seasonal:'Seasonal guests',show_clock:'Clock',show_date:'Date',show_weather:'Temperature'};
+const SWITCHES={cleaner:'Someone comes to clean',dry:'Visits on dry days too',flyovers:'Things in the sky',lightning:'Lightning flashes',seasonal:'Seasonal guests',show_clock:'Clock',show_date:'Date',show_weather:'Temperature'};
 const PAINTS={skin:['Skin','#f7c9a0'],hair:['Hair','#b5531f'],raincoat:['Raincoat','#ffc61a'],winter_coat:['Winter coat','#d63d3d'],jumper:['Jumper','#2c8f94']};
 const SETUP_CSS=`
 ha-card{display:block;padding:16px;color:var(--primary-text-color);container-type:inline-size}
@@ -764,7 +869,7 @@ class WeatherCleanerSetup extends HTMLElement{
     const chips=(k,list)=>list.map(([v,l],i)=>`<button class="chip" data-k="${k}" data-i="${i}">${l}</button>`).join(''),faces=(k,list)=>list.map(n=>`<button data-${k}="${n}"><img alt="" src="${picture(n)}">${NAMES[n]||'Random'}</button>`).join('');
     this.shadowRoot.innerHTML=`<style>${SETUP_CSS}</style><ha-card>
       <div class="live"></div>
-      <div class="row gap" role="group" aria-label="Try a scene">${[['rain','Rain'],['storm','Storm'],['snow','Snow'],['blizzard','Blizzard'],['wind','Wind'],['sun','Sunny'],['polish','Cloudy'],['stars','Clear night'],['off','Real weather']].map(([v,l])=>`<button class="chip" data-scene="${v}">${l}</button>`).join('')}<button class="chip" id="full">Full screen</button></div>
+      <div class="row gap" role="group" aria-label="Try a scene">${[['rain','Rain'],['storm','Storm'],['snow','Snow'],['blizzard','Blizzard'],['fog','Fog'],['wind','Wind'],['rainbow','Rainbow'],['sun','Sunny'],['polish','Cloudy'],['stars','Clear night'],['off','Real weather']].map(([v,l])=>`<button class="chip" data-scene="${v}">${l}</button>`).join('')}<button class="chip" id="full">Full screen</button></div>
       <div class="device"><label class="switch"><span>Screen saver on this device</span><input type="checkbox" id="on"></label><p id="state"></p></div>
       <h3>Change settings for</h3>
       <div class="scope" role="group" aria-label="Which devices"><button class="chip" data-scope="all">All devices</button><button class="chip" data-scope="this">Just this device</button></div>

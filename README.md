@@ -16,7 +16,9 @@ Leave a tablet alone for a few minutes and it fades in over whatever dashboard i
 - **Snow** builds into drifts until they get shovelled.
 - **Wind** brings leaves, and a leaf blower. Rain and wind together give you both.
 - **Snow and wind together** make a blizzard. **Thunderstorms** bring lightning, in slow, well-spaced flashes that can be switched off.
-- **Dry days** are for sunbathing in a deckchair, polishing the screen or stargazing. Birds fly over by day, and aeroplanes by day and night.
+- **Fog** rolls in, and someone comes looking with a lantern.
+- **Dry days** are for sunbathing in a deckchair, polishing the screen or stargazing. Birds and aeroplanes fly over, with the odd surprise: a hot air balloon, an owl, some bats or, in December, Santa's sleigh. When daytime rain stops, there is a rainbow.
+- **They notice things**: thunder makes them jump, and they wave at passing planes.
 - **Eight cleaners** to choose from, or a random one each visit.
 - The sky follows the sun: dawn, day, dusk and night.
 - It eases off by itself on slower tablets, and rests between visits in calm weather.
@@ -117,14 +119,14 @@ height: 100vh
 | `show_weather` | `true` | Show the temperature and condition |
 | `cleaner` | `true` | Show the little person |
 | `dry` | `true` | Let them visit when there is nothing to clean |
-| `flyovers` | `true` | Birds and aeroplanes in dry weather |
+| `flyovers` | `true` | Birds, aeroplanes, rainbows and other things in the sky |
 | `lightning` | `true` | Lightning flashes in thunderstorms |
 | `visit_min` | `5` | Shortest time between visits, in minutes |
 | `visit_max` | `10` | Longest time between visits, in minutes |
 | `intensity` | `1` | Amount of weather, from `0.3` to `2` |
 | `wind_threshold` | 20 mph | Wind speed that brings leaves, in your weather entity's own unit |
 | `sun_entity` | `sun.sun` | Used for the time of day |
-| `demo` | `off` | Show a scene whatever the weather: `cycle`, `rain`, `pour`, `storm`, `snow`, `blizzard`, `sleet`, `wind`, `sun`, `polish` or `stars` |
+| `demo` | `off` | Show a scene whatever the weather: `cycle`, `rain`, `pour`, `storm`, `snow`, `blizzard`, `sleet`, `fog`, `wind`, `rainbow`, `sun`, `polish` or `stars` |
 | `show_fps` | `false` | Show the measured speed, for testing a device |
 
 ### Who comes to clean
