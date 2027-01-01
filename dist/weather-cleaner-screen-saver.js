@@ -683,12 +683,15 @@ const api={
       if(old&&(!was||gone(was)||was.state===st.state||!ev&&fits(x,was))||Date.now()-t>6e5){TOLD.set(key,at);continue}
       if(!old){ /* After a restart everything looks new, so leave out changes from the first few minutes. */
         if(began===undefined)began=Object.values(h.states).reduce((a,s)=>Math.min(a,Date.parse(s.last_changed)||a),Infinity);if(t-began<18e4)continue}
-      TOLD.set(key,at);api.act(news(x,h,st));
+      TOLD.set(key,at);api.act(Object.assign(news(x,h,st),{key}));
     }
   },
   /* Sends the cleaner in now. */
   send(){since=due=0;send();start()},
-  stop(){cancelAnimationFrame(raf);clearTimeout(wait);clearTimeout(bowTimer);bow.remove();raf=0;host=null;fog();for(const x of[ro,io])if(x)x.disconnect()}
+  stop(){
+    /* News cut short, or still waiting, is told again next time. */
+    for(const a of[P.on&&P.mode!=='exit'&&P.act,...acts])if(a){if(a.key)TOLD.delete(a.key);else if(a===P.act)rota--}acts=[];P.act=null;before=null;
+    cancelAnimationFrame(raf);clearTimeout(wait);clearTimeout(bowTimer);bow.remove();raf=0;host=null;fog();for(const x of[ro,io])if(x)x.disconnect()}
 };
 return api;
 }

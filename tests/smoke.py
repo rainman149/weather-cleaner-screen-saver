@@ -91,7 +91,9 @@ def screensaver(browser, errors):
     assert page.evaluate("news") == [], "news after a sensor was only out of reach"
     for change in ["('binary_sensor.washer', 'on')", "('binary_sensor.washer', 'off')", "('person.sam', 'not_home')", "('person.sam', 'home')", "('sensor.freezer', '-12')", "('sensor.freezer', '-9')", "('sensor.freezer', '-8')"]: page.evaluate(f"card.hass = home{change}")
     assert page.evaluate("news") == ["The washing is done", "Welcome home, Sam!", "Freezer is at -9"], page.evaluate("news")
-    page.clock.run_for(30000); assert page.evaluate("card.shadowRoot.querySelectorAll('canvas').length") == 2
+    again = "() => { news.length = 0; const c = card; c.remove(); document.getElementById('stage').append(c); c.hass = home(); return news }"
+    page.clock.run_for(8000); assert len(page.evaluate(again)) == 3, "news cut short was not told again"
+    page.clock.run_for(90000)
     page.evaluate("() => { news.length = 0; const c = card; c.remove(); document.getElementById('stage').append(c); c.hass = home() }"); assert page.evaluate("news") == [], "old news told again"
     for bad in ["{ panels: 'people' }", "{ panels: [{ show: 'nope' }] }", "{ reactions: [{ do: 'nope' }] }"]:
         assert page.evaluate(f"() => {{ try {{ open9({bad}); return false }} catch (e) {{ return true }} }}"), f"accepted {bad}"
