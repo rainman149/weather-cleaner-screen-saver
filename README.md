@@ -4,9 +4,9 @@ A screen saver for Home Assistant that turns your weather into a live scene, wit
 
 Leave a tablet alone for a few minutes and it fades in over whatever dashboard is open. Tap, and you are back where you were.
 
-[![A dragon drying the rain, a snowman melting, bin day, a sleeping cat and fireworks](images/demo.webp)](https://cdn.jsdelivr.net/gh/rainman149/weather-cleaner-screen-saver@main/images/demo.mp4)
+[![A dragon drying the rain, a snowman melting, bin day, a sleeping cat and fireworks](images/demo.webp)](https://cdn.jsdelivr.net/gh/rainman149/weather-cleaner-screen-saver@main/images/video.mp4)
 
-*[Watch the full video](https://cdn.jsdelivr.net/gh/rainman149/weather-cleaner-screen-saver@main/images/demo.mp4) (51 seconds, no sound)*
+*[Watch the full video](https://cdn.jsdelivr.net/gh/rainman149/weather-cleaner-screen-saver@main/images/video.mp4) (1 minute, no sound)*
 
 | Rain | Snow |
 | --- | --- |
