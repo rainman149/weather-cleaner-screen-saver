@@ -734,7 +734,8 @@ const Saver={
   setOwn(v){try{localStorage.setItem(STORE+'-own',JSON.stringify(v));return true}catch(e){return false}},
   isOn(){return !!this.read().on},
   turnOn(config){const page=location.pathname.split('/')[1];this.last=Date.now();this.config=null;return this.write({on:true,dashboard:page==='lovelace'?null:page,config})},
-  turnOff(){this.config=null;this.write({on:false})},
+  /* `asked` remembers a choice to leave this device off, so the setup card stops asking. */
+  turnOff(asked){this.config=null;this.write({on:false,asked:!!asked})},
 
   /* Reads the settings again from the dashboard. If the setup card has gone, the screen saver switches itself off. */
   async refresh(){
@@ -826,7 +827,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 .switch input{appearance:none;-webkit-appearance:none;margin:0;flex:none;width:46px;height:26px;border-radius:13px;background:var(--disabled-text-color,#888);position:relative;cursor:pointer;transition:background .15s}
 .switch input::after{content:'';position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s}
 .switch input:checked{background:var(--primary-color)}.switch input:checked::after{transform:translateX(20px)}
-.device{margin-top:16px;padding:4px 14px 12px;border-radius:12px;background:var(--secondary-background-color)}.device .switch{border:0;font-weight:500}
+.device{margin-bottom:16px;padding:4px 14px 12px;border-radius:12px;background:var(--secondary-background-color)}.device:has(#ask:not([hidden])){padding:16px;background:color-mix(in srgb,var(--primary-color) 14%,transparent);box-shadow:inset 0 0 0 2px var(--primary-color)}#ask h3{margin:0;font-size:20px}#ask p{font-size:16px;color:inherit;margin:6px 0 14px}.go{background:var(--primary-color);border-color:var(--primary-color);color:var(--text-primary-color,#fff);font-weight:500}.device .switch{border:0;font-weight:500}
 details{margin-top:20px;border-top:1px solid var(--divider-color)}summary{min-height:48px;display:flex;align-items:center;cursor:pointer;font-weight:500}summary::before{content:'›';width:20px;font-size:22px;transition:transform .15s}details[open] summary::before{transform:rotate(90deg) translate(2px,4px)}
 .box{min-height:44px;padding:6px 12px;border-radius:10px;border:1px solid var(--divider-color);background:var(--card-background-color,transparent);max-width:100%;min-width:0}
 .paint{display:flex;align-items:center;gap:8px;margin-right:8px}.paint input{width:44px;height:44px;padding:3px;border:1px solid var(--divider-color);border-radius:10px;background:none}
@@ -871,9 +872,10 @@ class WeatherCleanerSetup extends HTMLElement{
   _build(){
     const chips=(k,list)=>list.map(([v,l],i)=>`<button class="chip" data-k="${k}" data-i="${i}">${l}</button>`).join(''),faces=(k,list)=>list.map(n=>`<button data-${k}="${n}"><img alt="" src="${picture(n)}">${NAMES[n]||'Random'}</button>`).join('');
     this.shadowRoot.innerHTML=`<style>${SETUP_CSS}</style><ha-card>
+      <div class="device"><div id="ask"><h3>One more step: turn it on</h3><p>Adding this card doesn’t start the screen saver. Switch it on once on each tablet or computer that should have it.</p><div class="row"><button class="chip go" id="yes">Turn on for this device</button><button class="chip" id="no">Not this device</button></div></div>
+        <label class="switch"><span>Screen saver on this device</span><input type="checkbox" id="on"></label><p id="state"></p></div>
       <div class="live"></div>
       <div class="row gap" role="group" aria-label="Try a scene">${[['rain','Rain'],['storm','Storm'],['snow','Snow'],['blizzard','Blizzard'],['fog','Fog'],['wind','Wind'],['rainbow','Rainbow'],['sun','Sunny'],['polish','Cloudy'],['stars','Clear night'],['off','Real weather']].map(([v,l])=>`<button class="chip" data-scene="${v}">${l}</button>`).join('')}<button class="chip" id="full">Full screen</button></div>
-      <div class="device"><label class="switch"><span>Screen saver on this device</span><input type="checkbox" id="on"></label><p id="state"></p></div>
       <h3>Change settings for</h3>
       <div class="scope" role="group" aria-label="Which devices"><button class="chip" data-scope="all">All devices</button><button class="chip" data-scope="this">Just this device</button></div>
       <div class="row"><p id="note"></p><button class="chip" id="forget">Go back to shared settings</button></div>
@@ -901,13 +903,14 @@ class WeatherCleanerSetup extends HTMLElement{
       else if(d.mix){const now=v.random_from&&v.random_from.length?v.random_from:EVERYDAY,next=now.includes(d.mix)?now.filter(n=>n!==d.mix):[...now,d.mix];if(next.length)this._change({random_from:next},true);else this._say('Random needs at least one character.')}
       else if(d.k){const pick=CHOICES[d.k][1][d.i][0];this._change(d.k==='visits'?{visit_min:pick[0],visit_max:pick[1]}:{[d.k]:pick})}
       else if(d.wake)this._change({wake_entities:[].concat(v.wake_entities||[]).filter(x=>x!==d.wake)});
+      else if(b.id==='yes'||b.id==='no'){this._switch(b.id==='yes');$('on').focus({preventScroll:true})}
       else if(b.id==='full')Saver.start(Object.assign({},this._config,Saver.own(),this._values(),{demo:UI.scene}));
       else if(b.id==='forget'){Saver.setOwn({});this._sync();this._say('This device follows the shared settings again.')}
       else if(b.id==='plain')this._change(Object.fromEntries(Object.keys(PAINTS).map(k=>[k,undefined])),true);
     };
     root.querySelector('ha-card').onchange=e=>{
       const t=e.target,d=t.dataset;
-      if(t.id==='on'){const ok=t.checked?Saver.turnOn(this._config):(Saver.turnOff(),true);this._sync();this._say(ok?'':'This browser is not letting the setting be saved.')}
+      if(t.id==='on')this._switch(t.checked);
       else if(d.flag)this._change({[d.flag]:t.checked});
       else if(d.paint)this._change({[d.paint]:t.value},true);
       else if(t.id==='entity')this._change({entity:t.value});
@@ -920,6 +923,7 @@ class WeatherCleanerSetup extends HTMLElement{
 
   _say(text){this.shadowRoot.querySelector('.said').textContent=text||'';clearTimeout(this._hush);if(/^Saved|^This device/.test(text))this._hush=setTimeout(()=>this._say(''),4000)}
 
+  _switch(on){const ok=on?Saver.turnOn(this._config):(Saver.turnOff(true),true);this._sync();this._say(ok?'':'This browser is not letting the setting be saved.')}
   _change(patch,visit){
     if(this._scope()==='this'){
       const own=Object.assign({},Saver.own(),patch);for(const k of Object.keys(own))if(own[k]===undefined)delete own[k];
@@ -948,8 +952,9 @@ class WeatherCleanerSetup extends HTMLElement{
     }
     root.querySelectorAll('[data-flag]').forEach(x=>{x.checked=!!v[x.dataset.flag]});
     root.querySelectorAll('[data-paint]').forEach(x=>{x.value=colour(v[x.dataset.paint],PAINTS[x.dataset.paint][1])});
+    const ask=!on&&!Saver.read().asked;$('ask').hidden=!ask;$('on').closest('label').hidden=$('state').hidden=ask;
     $('on').checked=on;const t=Number(scope==='this'?v.start_after:own.start_after||v.start_after);
-    $('state').textContent=on?`Covers any dashboard here after ${t} minute${t===1?'':'s'} without a touch.`:'Off here. Leave it off if a kiosk app already starts a screen saver.';
+    $('state').textContent=on?`${/[?&]edit=1/.test(location.search)?'Press Done to finish editing. Then it':'It'} starts after ${t} minute${t===1?'':'s'} without a touch, over any dashboard on this device.`:'Off here. Leave it off if a kiosk app already starts a screen saver.';
     $('note').textContent=!this._admin()?'Only an admin can change the settings for all devices.':scope==='this'?(mine?'This device has its own settings on top of the shared ones.':'Anything you change now stays on this device.'):mine?'This device has some settings of its own, which win over these.':'';
     $('note').parentNode.hidden=!$('note').textContent;$('forget').hidden=!mine;
     if(h){

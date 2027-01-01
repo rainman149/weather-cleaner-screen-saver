@@ -53,10 +53,18 @@ The Marketplace is what HACS became when it was built into Home Assistant. Addin
 
 ## Set up the screen saver
 
-1. On any dashboard, add a card and search for **Weather Cleaner Screen Saver**. Pick your weather entity.
-2. Open that dashboard on each tablet that should have the screen saver, and turn on **Screen saver on this device**.
+1. On any dashboard, add a card and search for **Weather Cleaner Screen Saver**. Pick your weather entity, save it, and press **Done** to finish editing.
+2. **Turn it on for each device.** Open that dashboard on every tablet or computer that should have the screen saver, and press **Turn on for this device** on the card. Adding the card doesn't start it by itself.
+3. Leave the screen alone. It starts after 5 minutes, which you can change on the card.
 
-That's it. It then covers every dashboard on that device, not just the one with the setup card. Devices where you haven't turned it on, such as phones, are left alone.
+It then covers every dashboard on that device, not just the one with the setup card. Devices where you haven't turned it on, such as phones, are left alone.
+
+### It isn't starting?
+
+- **No switch on the card?** You have probably added the **Weather Cleaner Card**, which only shows the scene on a dashboard. Add the one called **Weather Cleaner Screen Saver**.
+- **Still editing the dashboard?** It waits until you press **Done**.
+- **Does the screen switch off first?** Make the device's own sleep time longer than the screen saver's.
+- **Using a kiosk app?** Its own screen saver may be starting first. See [below](#already-using-a-kiosk-app).
 
 ![The settings page](images/settings.png)
 

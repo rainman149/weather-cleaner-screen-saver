@@ -72,7 +72,12 @@ def screensaver(browser, errors):
     wait = page.wait_for_timeout
 
     wait(5500); assert not showing(), "started on a device where it is off"
-    page.tap("weather-cleaner-screensaver #on")
+    setup = lambda i: page.locator("weather-cleaner-screensaver " + i)
+    assert setup("#ask").is_visible() and not setup("#on").is_visible(), "does not ask to be switched on"
+    setup("#no").tap(); assert not setup("#ask").is_visible() and setup("#on").is_visible(), "keeps asking after a no"
+    page.reload(); assert not setup("#ask").is_visible(), "asks again after a reload"
+    page.evaluate("localStorage.clear()"); page.reload()
+    setup("#yes").tap(); assert setup("#on").is_checked() and not setup("#ask").is_visible(), "the button does not switch it on"
     wait(5500); assert showing(), "did not start"
     if OUT: page.screenshot(path=OUT / "screensaver.png")
     print("ok  starts only where it is switched on")
