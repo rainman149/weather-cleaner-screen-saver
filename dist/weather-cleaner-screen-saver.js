@@ -1182,7 +1182,7 @@ class WeatherCleanerSetup extends HTMLElement{
   static getStubConfig(hass){return{entity:WeatherCleanerCard.getStubConfig(hass).entity,start_after:5}}
   static getConfigForm(){
     const f=WeatherCleanerCard.getConfigForm(),label=f.computeLabel,help=f.computeHelper;
-    return{schema:[f.schema[0],{name:'start_after',selector:{number:{min:.5,max:240,step:.5,mode:'box',unit_of_measurement:'min'}}},{name:'wake_entities',selector:{entity:{multiple:true}}},f.schema[2],f.schema[3]],
+    return{schema:[f.schema[0],{name:'start_after',selector:{number:{min:.5,max:240,step:.5,mode:'box',unit_of_measurement:'min'}}},{name:'wake_entities',selector:{entity:{multiple:true}}},...f.schema.slice(2)],
       computeLabel:s=>({start_after:'Start after no touch for',wake_entities:'Close when one of these goes off'}[s.name]||label(s)),
       computeHelper:s=>({wake_entities:'For example a doorbell sensor.'}[s.name]||help(s))};
   }
