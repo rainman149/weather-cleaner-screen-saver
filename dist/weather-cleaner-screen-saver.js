@@ -219,9 +219,13 @@ function wheelie(g,x,tilt,c,a){
   g.fillStyle=shade(c,.72);g.beginPath();g.roundRect(-58,-98,72,12,5);g.fill();g.beginPath();g.roundRect(-64,-94,12,7,3);g.fill();
   g.fillStyle='rgba(255,255,255,.85)';g.beginPath();g.roundRect(-22,-62,20,20,4);g.fill();g.fillStyle='#23272f';g.beginPath();g.arc(-34,-1,10,0,TAU);g.fill();g.fillStyle='#8c95a3';g.beginPath();g.arc(-34,-1,4,0,TAU);g.fill();g.restore();
 }
-/* Notes floating up around a dancer. */
+/* Notes floating up around a dancer. Drawn rather than typed, as some tablets turn note characters into black pictures. */
 function notes(g,x,T,a){
-  g.save();g.textAlign='center';g.font='600 46px sans-serif';for(let i=0;i<5;i++){const t=(T*.42+i/5)%1;g.globalAlpha=a*Math.sin(t*Math.PI);g.fillStyle=['#ffd35a','#ff8fa3','#8fe3ff','#b6f09c','#fff'][i];g.fillText(i%2?'♫':'♪',x+(i%2?1:-1)*(62+i*13)+Math.sin(t*7+i)*14,F-90-t*230)}g.restore();
+  g.save();g.lineCap=g.lineJoin='round';
+  for(let i=0;i<5;i++){const t=(T*.42+i/5)%1,two=i%2;g.save();g.translate(x+(two?1:-1)*(62+i*13)+Math.sin(t*7+i)*14,F-100-t*230);g.rotate(Math.sin(t*6+i)*.18);g.globalAlpha=a*Math.sin(t*Math.PI);
+    g.fillStyle=g.strokeStyle=['#ffd35a','#ff8fa3','#8fe3ff','#b6f09c','#fff'][i];g.lineWidth=4.5;for(const q of two?[-13,11]:[-4]){g.beginPath();g.ellipse(q,0,8.5,6.5,-.35,0,TAU);g.fill();g.beginPath();g.moveTo(q+7,-1);g.lineTo(q+7,-34);g.stroke()}
+    g.beginPath();if(two){g.lineWidth=8;g.moveTo(-6,-33);g.lineTo(18,-33)}else{g.moveTo(3,-34);g.quadraticCurveTo(8,-22,15,-18)}g.stroke();g.restore()}
+  g.restore();
 }
 /* The cat, curled up asleep with its back at y. */
 function nap(g,x,y,T){
