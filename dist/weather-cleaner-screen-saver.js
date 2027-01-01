@@ -336,15 +336,15 @@ function jag(x,y,to){
      flyovers  birds, aeroplanes, rainbows and other things in the sky (true)
      lightning bolts and a soft glow in thunderstorms (true)
      demo      false, 'cycle', or a fixed 'rain' | 'pour' | 'storm' | 'snow' | 'blizzard' | 'sleet' | 'fog' | 'wind' | 'rainbow' | 'sun' | 'polish' | 'stars'
-     chores    a function giving the things worth repeating just now, such as bins due out, as for act()
+     reactions the news to bring from home, as in the card's settings. Needs home() called as things change
      fps       show the measured speed (false) */
 function create(options){
-const o=Object.assign({cleaner:true,dry:true,character:'person',random_from:EVERYDAY,seasonal:true,visits:[5,10],intensity:1,wind:null,flyovers:true,lightning:true,demo:false,fps:false,chores:()=>[]},options),DEMO=!!o.demo;
+const o=Object.assign({cleaner:true,dry:true,character:'person',random_from:EVERYDAY,seasonal:true,visits:[5,10],intensity:1,wind:null,flyovers:true,lightning:true,demo:false,fps:false,reactions:[]},options),DEMO=!!o.demo;
 /* Someone turns up soon after the scene opens, because it may not stay open for long. */
 const soon=()=>DEMO?6:Math.min(rnd(15,30),o.visits[0]*60);
 const later=()=>DEMO?14:rnd(o.visits[0],o.visits[1])*60;
 const still=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches);
-let W=1280,scene='none',gust=false,mph=0,T=0,since=0,calm=0,next=soon(),due=0,turn=Math.random()*2|0,level=0,host=null,raf=0,last=0,slow=0,fps=0,demoI=-1,demoT=99,seen=true,sky='',night=false,task='',wait=0,shine=[],meteor=null,storm=false,bolt=null,nextBolt=3,fly=null,flown=Math.random()*20|0,shown='',bowTimer=0,dueFly=0,nextFly=DEMO?1.5:rnd(4,10),dusky=false,acts=[],rota=0;
+let W=1280,scene='none',gust=false,mph=0,T=0,since=0,calm=0,next=soon(),due=0,turn=Math.random()*2|0,level=0,host=null,raf=0,last=0,slow=0,fps=0,demoI=-1,demoT=99,seen=true,sky='',night=false,task='',wait=0,shine=[],meteor=null,storm=false,bolt=null,nextBolt=3,fly=null,flown=Math.random()*20|0,shown='',bowTimer=0,dueFly=0,nextFly=DEMO?1.5:rnd(4,10),dusky=false,acts=[],rota=2*(Math.random()*3|0),house=null,before=null,began;
 const back=cv(8,8),front=cv(8,8),B=back.getContext('2d'),C=front.getContext('2d'),mist=cv(320,200),M=mist.getContext('2d');
 back.style.cssText=front.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
 const bow=cv(8,8);bow.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:0;transition:opacity 5s';
@@ -384,7 +384,7 @@ function pick(jobs){
 }
 const fresh=(who,k,more)=>Object.assign(P,{on:true,who:was=who,k,x:-150,t:0,mode:'job',bx:0,by:300,py:300,a:.95,lean:0,wave:0,load:0,sit:0,op:0,rub:0,hop:0,jump:0,hail:0,stop:0,up:0,say:0,act:null,wear:''},more);
 function send(){due=0;if(!o.cleaner||P.on)return;
-  let a=still?null:acts.shift();if(!a&&!still){const c=o.chores();if(c.length&&rota++%2===0)a=c[(rota>>1)%c.length]}
+  let a=still?null:acts.shift();if(!a&&!still){const c=chores(o.reactions,house);if(c.length&&rota++%2===0)a=c[(rota>>1)%c.length]}
   if(a){fresh(pick(1),a.do,{act:a,wear:wet()?'wet':snowy()?'snow':''});return}
   const jobs=[wet()&&'wet',snowy()&&'snow',scene==='fog'&&'fog',windy()&&'wind'].filter(Boolean);let choices=jobs.length;if(!jobs.length&&o.dry&&(sky||task)){jobs.push(spare());choices=2}if(!jobs.length)return;const who=pick(choices),k=jobs[turn%jobs.length];fresh(who,who==='cat'&&k==='polish'?'nap':k)}
 function stepP(dt){
@@ -646,14 +646,14 @@ function start(){if(raf&&!still)return;clearTimeout(wait);cancelAnimationFrame(r
   else{wipeAll();if(!host||!seen||still||!idle())return;
     /* Nothing to draw, so sleep until the next visitor or the next thing in the sky. */
     const now=Date.now(),at=[];
-    if(o.cleaner&&(o.dry&&sky||scene==='fog'||o.chores().length))at.push(due=due||now+next*1000);
+    if(o.cleaner&&(o.dry&&sky||scene==='fog'||chores(o.reactions,house).length))at.push(due=due||now+next*1000);
     if(open())at.push(dueFly=dueFly||now+nextFly*1000);
     if(at.length)wait=setTimeout(()=>{const t=Date.now()+20;if(due&&t>=due){since=0;send()}if(dueFly&&t>=dueFly)launch();start()},Math.max(0,Math.min(...at)-now))}}
 const wipeAll=()=>{for(const g of[B,C]){g.save();g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,g.canvas.width,g.canvas.height);g.restore()}};
 const ro=window.ResizeObserver?new ResizeObserver(()=>host&&size()):null;
 const io=window.IntersectionObserver?new IntersectionObserver(e=>{seen=e[e.length-1].isIntersecting;if(seen)start()}):null;
 if(DEMO&&o.demo!=='cycle')show(o.demo);
-return{
+const api={
   /* Puts the falling weather behind `info` and the glass, drifts and cleaner in front of it. */
   attach(wrap,info){if(!host){next=P.on?Math.min(3,soon()):soon();P.on=false;P.stop=0;shine=[];meteor=fly=bolt=null;due=since=dueFly=0;nextFly=DEMO?1.5:rnd(4,10)}host=wrap;wrap.insertBefore(back,info);wrap.appendChild(front);for(const x of[ro,io])if(x){x.disconnect();x.observe(wrap)}size();rainbow();start()},
   /* Call whenever the weather entity changes. */
@@ -669,10 +669,24 @@ return{
   /* Sends someone in with news: {do:'bins'|'laundry'|'parcel'|'welcome'|'dance'|'sign', text, colour}. They wait for
      anyone already there to finish, unless it is for right now. */
   act(a,now){if(still||!o.cleaner||!ACT[a.do])return;if(now){P.on=false;P.act=null;acts=[a];since=9}else if(acts.length<4)acts.push(a);start()},
+  /* Call with Home Assistant's `hass` whenever it changes. Looks for news: a change just now, or one in the last ten
+     minutes that nobody has been told. */
+  home(h){
+    house=h;if(!host||!o.reactions.length)return;const old=before;before=h;
+    for(const x of o.reactions)if(x.do!=='bins')for(const id of ids(x)){
+      const st=h.states[id],was=old&&old.states[id];if(!st||st===was||gone(st))continue;const key=x.do+id,at=st.last_changed||'',t=Date.parse(at),ev=dom(id)==='event';
+      if(!ev&&!fits(x,st)||TOLD.get(key)===at)continue;
+      if(old&&(!was||gone(was)||was.state===st.state||!ev&&fits(x,was))||Date.now()-t>6e5){TOLD.set(key,at);continue}
+      if(!old){ /* After a restart everything looks new, so leave out changes from the first few minutes. */
+        if(began===undefined)began=Object.values(h.states).reduce((a,s)=>Math.min(a,Date.parse(s.last_changed)||a),Infinity);if(t-began<18e4)continue}
+      TOLD.set(key,at);api.act(news(x,h,st));
+    }
+  },
   /* Sends the cleaner in now. */
   send(){since=due=0;send();start()},
   stop(){cancelAnimationFrame(raf);clearTimeout(wait);clearTimeout(bowTimer);bow.remove();raf=0;host=null;fog();for(const x of[ro,io])if(x)x.disconnect()}
 };
+return api;
 }
 
 /* ================= reading the home =================
@@ -791,6 +805,7 @@ const DEFAULTS={flyovers:true,lightning:true,sun_entity:'sun.sun',show_clock:tru
 const DEMOS=['off','cycle','rain','pour','storm','snow','blizzard','sleet','fog','wind','rainbow',...DRY];
 /* Turns card settings into options for create(). */
 const sceneOptions=c=>{c=Object.assign({},DEFAULTS,c);const lo=Number(c.visit_min)||5;return{cleaner:c.cleaner!==false,dry:c.dry!==false,flyovers:c.flyovers!==false,lightning:c.lightning!==false,character:c.character,random_from:c.random_from,seasonal:c.seasonal!==false,skin:c.skin,hair:c.hair,raincoat:c.raincoat,winter_coat:c.winter_coat,jumper:c.jumper,
+  reactions:c.reactions||[],
   visits:[lo,Math.max(lo,Number(c.visit_max)||10)],intensity:clamp(Number(c.intensity)||1,.3,2),wind:c.wind_threshold?Number(c.wind_threshold):null,demo:c.demo!=='off'&&DEMOS.includes(c.demo)?c.demo:false,fps:!!c.show_fps}};
 /* A small picture of a character for the settings form. */
 const pictures={};
@@ -826,13 +841,13 @@ class WeatherCleanerCard extends HTMLElement{
   }
   set hass(hass){
     const old=this._hass;this._hass=hass;(this._cards||[]).forEach(c=>{c.hass=hass});
-    if(!this._config)return;const{entity,sun_entity}=this._config;this._panels(old);this._react(old);
+    if(!this._config)return;const{entity,sun_entity}=this._config;this._panels(old);this._scene.home(hass);
     if(!old||old.states[entity]!==hass.states[entity]||old.states[sun_entity]!==hass.states[sun_entity]||old.locale!==hass.locale)this._update();
   }
   get hass(){return this._hass}
   getCardSize(){return 7}
   getGridOptions(){return{columns:'full',rows:8,min_columns:6,min_rows:4}}
-  connectedCallback(){this._timer=setInterval(()=>this._tick(),1000);if(this._config){this._attach();if(this._hass){this._update();this._react()}}}
+  connectedCallback(){this._timer=setInterval(()=>this._tick(),1000);if(this._config){this._attach();if(this._hass){this._update();this._scene.home(this._hass)}}}
   disconnectedCallback(){clearInterval(this._timer);if(this._ro)this._ro.disconnect();if(this._scene)this._scene.stop()}
 
   _build(){
@@ -846,7 +861,7 @@ class WeatherCleanerCard extends HTMLElement{
     const more=()=>this.dispatchEvent(new CustomEvent('hass-more-info',{detail:{entityId:c.entity},bubbles:true,composed:true}));
     this._el.wx.onclick=more;this._el.wx.onkeydown=e=>{if(e.key==='Enter')more()};
     this._key='';this._time='';
-    this._scene=create(Object.assign(sceneOptions(c),{chores:()=>chores(c.reactions||[],this._hass)}));
+    this._scene=create(sceneOptions(c));
     this._shown='';this._panels();this._loadCards(c.cards);if(this.isConnected)this._attach();
   }
   _attach(){
@@ -871,19 +886,6 @@ class WeatherCleanerCard extends HTMLElement{
     const all=list.map(x=>panel(x,h,this)),key=all.join('|');if(key===this._shown)return;this._shown=key;
     box.querySelectorAll(':scope>.panel').forEach(e=>e.remove());box.classList.add('fit');
     box.insertAdjacentHTML('afterbegin',all.filter(Boolean).map(t=>`<div class="panel">${t}</div>`).join(''));box.hidden=!box.children.length;
-  }
-  /* Looks for something worth reacting to: a change just now, or one in the last ten minutes that nobody has seen. */
-  _react(old){
-    const h=this._hass,list=this._config.reactions||[],scene=this._scene;if(!scene||!list.length||!this.isConnected)return;
-    for(const x of list)if(x.do!=='bins')for(const id of ids(x)){
-      const st=h.states[id],was=old&&old.states[id];if(!st||st===was||gone(st))continue;const key=x.do+id,at=st.last_changed||'',ev=dom(id)==='event';
-      if(!ev&&!fits(x,st))continue;
-      if(old){if(!was||gone(was)||was.state===st.state||!ev&&fits(x,was)){TOLD.set(key,at);continue}}
-      else{const t=Date.parse(at);if(!(Date.now()-t<6e5)||TOLD.get(key)===at)continue;
-        /* After a restart everything looks new, so leave out changes from the first few minutes. */
-        if(this._up===undefined)this._up=Object.values(h.states).reduce((a,s)=>Math.min(a,Date.parse(s.last_changed)||a),Infinity);if(t-this._up<18e4)continue}
-      TOLD.set(key,at);scene.act(news(x,h,st));
-    }
   }
   _phase(){
     const sun=this._hass.states[this._config.sun_entity],up=sun?Number(sun.attributes.elevation):NaN;
