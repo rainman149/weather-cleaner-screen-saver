@@ -9,7 +9,7 @@ const H=800,F=790,TAU=Math.PI*2,rnd=(a,b)=>a+Math.random()*(b-a),lerp=(a,b,t)=>a
 const SCENES={fog:'fog',rainy:'rain',hail:'rain',lightning:'rain',pouring:'pour','lightning-rainy':'pour',snowy:'snow','snowy-rainy':'sleet'};
 /* Quality steps as [sharpness, amount]; the scene drops a step when frames arrive too slowly. */
 const LEVELS=[[1,1],[.8,.75],[.62,.55],[.5,.4]];
-const CYCLE=['rain','rainbow','sun','snow','fog','polish','storm','wind','stars','blizzard','thaw','pour','fireworks','sleet'];
+const CYCLE=['snow','thaw','fireworks','rain','rainbow','sun','fog','polish','storm','wind','stars','blizzard','pour','sleet'];
 /* What there is to do when it is dry: sunbathe, polish the screen, or look at the stars. */
 const DRY=['sun','polish','stars'];
 /* When rain was last seen, and how long the rainbow after it lasts. Shared, because each opening makes a new scene. */
@@ -403,6 +403,7 @@ function jag(x,y,to){
      fireworks evenings to have them: names from PARTIES or dates as 'MM-DD'
      demo      false, 'cycle', or a fixed 'rain' | 'pour' | 'storm' | 'snow' | 'blizzard' | 'sleet' | 'fog' | 'wind' | 'rainbow' | 'sun' | 'polish' | 'stars' | 'thaw' | 'fireworks'
      reactions the news to bring from home, as in the card's settings. Needs home() called as things change
+     onshow    called with the name of each demo scene as it starts
      fps       show the measured speed (false) */
 function create(options){
 const o=Object.assign({cleaner:true,dry:true,character:'person',random_from:EVERYDAY,seasonal:true,visits:[5,10],intensity:1,wind:null,flyovers:true,lightning:true,snowman:true,fireworks:['new_year','bonfire_night'],demo:false,fps:false,reactions:[]},options),DEMO=!!o.demo;
@@ -755,7 +756,7 @@ function frame(t){
   if(o.fps){C.fillStyle='#000';C.fillRect(W/2-190,6,380,34);C.fillStyle='#fff';C.font='20px sans-serif';C.fillText(`${scene}${gust?' wind':''} ${fps.toFixed(0)}fps level ${level} ${C.canvas.width}x${C.canvas.height} ${host.clientWidth}`,W/2-180,30)}
 }
 const lit=k=>k==='sun'||k==='rainbow'||k==='thaw';
-const show=k=>{shown=k;task=DRY.includes(k)?k:k==='rainbow'||k==='thaw'?'polish':k==='fireworks'?'sparkler':'';storm=k==='storm';scene=k==='wind'||task?'none':storm?'pour':k==='blizzard'?'snow':k;gust=k==='wind'||k==='blizzard';mph=gust?40:0;night=k==='stars'||k==='fireworks'||!lit(k)&&dusky;next=k==='snow'||k==='blizzard'||k==='thaw'?11:6;man=null;manT=k==='thaw'?.3:2.5;rockets=[];bursts=[];nextRocket=.4;dueFly=0;nextFly=1.5;reset();rainbow()};
+const show=k=>{shown=k;task=DRY.includes(k)?k:k==='rainbow'||k==='thaw'?'polish':k==='fireworks'?'sparkler':'';storm=k==='storm';scene=k==='wind'||task?'none':storm?'pour':k==='blizzard'?'snow':k;gust=k==='wind'||k==='blizzard';mph=gust?40:0;night=k==='stars'||k==='fireworks'||!lit(k)&&dusky;next=k==='snow'||k==='blizzard'||k==='thaw'?11:6;man=null;manT=k==='thaw'?.3:2.5;rockets=[];bursts=[];nextRocket=.4;dueFly=0;nextFly=1.5;reset();rainbow();if(o.onshow)o.onshow(k)};
 function start(){if(raf&&!still)return;clearTimeout(wait);cancelAnimationFrame(raf);raf=0;if(host&&still&&!idle()){for(let i=0;i<200;i++){P.on=false;since=0;step(.03)}draw()}
   else if(host&&seen&&(o.demo==='cycle'||!idle())){last=performance.now();raf=requestAnimationFrame(frame)}
   else{wipeAll();if(!host||!seen||still||!idle())return;
@@ -931,6 +932,9 @@ const pictures={};
 const picture=who=>{if(pictures[who])return pictures[who];const c=cv(200,200),g=c.getContext('2d');g.fillStyle='#7f9ab8';g.beginPath();g.roundRect(0,0,200,200,24);g.fill();
   if(who==='random'){g.fillStyle='#fff';g.font='600 120px sans-serif';g.textAlign='center';g.fillText('?',100,142)}else{g.setTransform(.66,0,0,.66,34,-338);portrait(g,who,'wind')}return pictures[who]=c.toDataURL()};
 
+/* The sky that goes with a demo scene: the weather condition, and the time of day if it needs one. */
+const demoSky=k=>({cond:{rain:'rainy',pour:'pouring',storm:'lightning-rainy',snow:'snowy',blizzard:'snowy',sleet:'snowy-rainy',fog:'fog',wind:'partlycloudy',rainbow:'partlycloudy',thaw:'partlycloudy',sun:'sunny',stars:'clear-night',fireworks:'clear-night'}[k]||'cloudy',phase:/^(sun|rainbow|thaw)$/.test(k)?'day':/^(stars|fireworks)$/.test(k)?'night':''});
+
 class WeatherCleanerCard extends HTMLElement{
   static getStubConfig(hass){return{entity:Object.keys(hass.states).find(e=>e.startsWith('weather.'))||'weather.home'}}
   static getConfigForm(){
@@ -982,7 +986,7 @@ class WeatherCleanerCard extends HTMLElement{
     const more=()=>this.dispatchEvent(new CustomEvent('hass-more-info',{detail:{entityId:c.entity},bubbles:true,composed:true}));
     this._el.wx.onclick=more;this._el.wx.onkeydown=e=>{if(e.key==='Enter')more()};
     this._key='';this._time='';
-    this._scene=create(sceneOptions(c));
+    this._demo='';const scene=this._scene=create(Object.assign(sceneOptions(c),{onshow:k=>setTimeout(()=>{if(scene===this._scene&&this._hass){this._demo=k;this._update()}})}));
     this._shown='';this._panels();this._loadCards(c.cards);if(this.isConnected)this._attach();
   }
   _attach(){
@@ -1022,7 +1026,7 @@ class WeatherCleanerCard extends HTMLElement{
     this._sky(this._phase(),st.state);this._scene.set(st.state,a.wind_speed,a.wind_speed_unit,this._phase()==='night');this._tick();
   }
   _sky(phase,cond){
-    const d=this._config.demo;if(d!=='off')cond={cycle:'cloudy',rain:'rainy',pour:'pouring',storm:'lightning-rainy',snow:'snowy',blizzard:'snowy',sleet:'snowy-rainy',fog:'fog',wind:'partlycloudy',rainbow:'partlycloudy',sun:'sunny',polish:'cloudy',stars:'clear-night',thaw:'partlycloudy',fireworks:'clear-night'}[d];if(d==='sun'||d==='rainbow'||d==='thaw')phase='day';if(d==='stars'||d==='fireworks')phase='night';
+    if(this._config.demo!=='off'){const d=demoSky(this._demo||this._config.demo);cond=d.cond;phase=d.phase||phase}
     const key=phase+cond;if(key===this._key)return;this._key=key;
     const wet=!!SCENES[cond],few=cond==='partlycloudy',cloudy=wet||few||/cloudy|fog|windy|exceptional/.test(cond),out=[];
     this._el.bg.style.background=phase==='day'&&/lightning/.test(cond)?SKY.storm:phase==='day'&&(wet||cond==='cloudy'||cond==='fog')?SKY.grey:SKY[phase];
@@ -1341,7 +1345,7 @@ if(!customElements.get('weather-cleaner-card')){
   Saver.listen();
   (window.customCards=window.customCards||[]).push({type:SETUP,name:'Weather Cleaner Screen Saver',description:'Settings for the screen saver, and the switch for this device'},{type:'weather-cleaner-card',name:'Weather Cleaner Card',preview:true,description:'Live rain, snow and wind, with a little person who cleans it up'});
   /* For other custom cards that want the weather over their own content. */
-  window.WeatherCleaner={create,version:VERSION,names:NAMES,portrait,guest,
+  window.WeatherCleaner={create,version:VERSION,names:NAMES,portrait,guest,demoSky,
     /* Options for create(), following the setup card on a dashboard. Null if there is no setup card there. */
     settings:async(hass,dashboard)=>{const c=await readSetup(hass,dashboard);return c&&sceneOptions(Object.assign({},c,Saver.own()))},
     start:()=>Saver.config?Saver.start(Saver.config):Saver.refresh().then(c=>c&&Saver.start(c)),stop:()=>Saver.stop()};
