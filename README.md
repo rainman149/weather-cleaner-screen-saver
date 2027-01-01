@@ -21,7 +21,9 @@ Leave a tablet alone for a few minutes and it fades in over whatever dashboard i
 - **They notice things**: thunder makes them jump, and they wave at passing planes.
 - **They bring news from home**: someone wheels out the right bin the evening before, carries in the washing when it's finished, or welcomes people back by name.
 - **Panels along the bottom** for who's home, your next event, bin day, what's playing or any sensor. The cat likes to sleep on them.
-- **Ten cleaners** to choose from, or a random one each visit.
+- **A snowman** hops in when it snows, adds to the drifts, and melts down to his hat when it stops.
+- **Fireworks** on New Year's Eve and Bonfire Night, or any date you choose, with sparklers.
+- **Eleven cleaners** to choose from, or a random one each visit.
 - The sky follows the sun: dawn, day, dusk and night.
 - It eases off by itself on slower tablets, and rests between visits in calm weather.
 
@@ -185,21 +187,23 @@ reactions:
 | `dry` | `true` | Let them visit when there is nothing to clean |
 | `flyovers` | `true` | Birds, aeroplanes, rainbows and other things in the sky |
 | `lightning` | `true` | Lightning flashes in thunderstorms |
+| `snowman` | `true` | A snowman while it snows, who melts afterwards |
+| `fireworks` | `new_year`, `bonfire_night` | Evenings with fireworks, when it is dark and dry. Also `fourth_of_july`, or any date as `"MM-DD"` |
 | `visit_min` | `5` | Shortest time between visits, in minutes |
 | `visit_max` | `10` | Longest time between visits, in minutes |
 | `intensity` | `1` | Amount of weather, from `0.3` to `2` |
 | `wind_threshold` | 20 mph | Wind speed that brings leaves, in your weather entity's own unit |
 | `sun_entity` | `sun.sun` | Used for the time of day |
-| `demo` | `off` | Show a scene whatever the weather: `cycle`, `rain`, `pour`, `storm`, `snow`, `blizzard`, `sleet`, `fog`, `wind`, `rainbow`, `sun`, `polish` or `stars` |
+| `demo` | `off` | Show a scene whatever the weather: `cycle`, `rain`, `pour`, `storm`, `snow`, `blizzard`, `sleet`, `fog`, `wind`, `rainbow`, `sun`, `polish`, `stars`, `thaw` or `fireworks` |
 | `show_fps` | `false` | Show the measured speed, for testing a device |
 
 ### Who comes to clean
 
-![Little person, robot, penguin, fox, bear, cat, dog, Santa, Easter Bunny and ghost](images/characters.png)
+![Little person, robot, penguin, fox, bear, cat, dog, dragon, Santa, Easter Bunny and ghost](images/characters.png)
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `character` | `person` | `person`, `robot`, `penguin`, `fox`, `bear`, `cat`, `dog`, `santa`, `bunny`, `ghost` or `random` |
+| `character` | `person` | `person`, `robot`, `penguin`, `fox`, `bear`, `cat`, `dog`, `dragon`, `santa`, `bunny`, `ghost` or `random` |
 | `random_from` | the first five | Which characters `random` picks from |
 | `seasonal` | `true` | Seasonal guests take every other visit |
 | `skin`, `hair`, `raincoat`, `winter_coat`, `jumper` | | Colours for the little person, such as `"#ffc61a"` |

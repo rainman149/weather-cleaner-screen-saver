@@ -25,12 +25,12 @@ CASES = [  # name, condition, wind in mph, sun, should anything be painted
 def characters(page):
     page.goto(PAGE + "?state=cloudy")
     names = page.evaluate("Object.keys(WeatherCleaner.names)")
-    assert len(names) == 10, names
+    assert len(names) == 11, names
     # every character in every outfit draws, and no two look the same
     seen = page.evaluate("""() => Object.keys(WeatherCleaner.names).flatMap(n => ['wet', 'snow', 'wind', 'sun', 'polish', 'stars', 'fog'].map(j => {
       const c = document.createElement('canvas'); c.width = 300; c.height = 320; const g = c.getContext('2d');
       g.translate(20, -490); WeatherCleaner.portrait(g, n, j); return c.toDataURL() }))""")
-    assert len(set(seen)) == 70 and min(map(len, seen)) > 5000
+    assert len(set(seen)) == 77 and min(map(len, seen)) > 5000
     for i, name in enumerate(names + ["random"]):
         scene = ["rain", "snow", "wind", "sun", "polish", "stars"][i % 6]
         page.evaluate("([c, d]) => { const x = document.querySelector('weather-cleaner-card'); x.setConfig({entity: 'weather.demo', height: '100%', character: c, demo: d}); x._scene.send() }", [name, scene])
@@ -45,14 +45,14 @@ def characters(page):
         assert page.evaluate("([y, m, d]) => WeatherCleaner.guest(new Date(y, m - 1, d))", [y, m, d]) == who, day
     print("ok  seasonal dates")
 
-    for bad in ["character:'dragon'", "random_from:['dragon']", "random_from:'fox'", "skin:'blue'"]:
+    for bad in ["character:'unicorn'", "random_from:['unicorn']", "fireworks:['easter']", "fireworks:['13-40']", "random_from:'fox'", "skin:'blue'"]:
         assert page.evaluate("c => { try { document.createElement('weather-cleaner-card').setConfig((0,eval)('({entity:\"weather.x\",'+c+'})')); return false } catch (e) { return true } }", bad), bad
     print("ok  wrong character settings are refused")
 
     form = page.evaluate("""() => ['weather-cleaner-card', 'weather-cleaner-screensaver'].map(n => { const f = customElements.get(n).getConfigForm();
       const pick = f.schema.flatMap(x => x.schema || [x]).find(x => x.name === 'character').selector.select;
       const flat = f.schema.flatMap(x => x.schema || [x]); return [pick.options.length, pick.options.every(x => x.label && x.image.src.startsWith('data:image/png') && x.image.src.length > 2000), flat.every(x => f.computeLabel(x))] })""")
-    assert form == [[11, True, True], [11, True, True]], form
+    assert form == [[12, True, True], [12, True, True]], form
     print("ok  settings form has pictures and labels")
 
     follow = """async setup => { const hass = {callWS: async m => ({asked: m.url_path, views: [{sections: [{cards: setup ? [{type: 'custom:weather-cleaner-screensaver', entity: 'weather.x', ...setup}] : []}]}]})};
@@ -63,6 +63,30 @@ def characters(page):
     print("ok  other cards can follow the setup card")
 
 def screensaver(browser, errors):
+    # fireworks on their evenings only, and the snowman's thaw
+    ink = "() => card.shadowRoot.querySelectorAll('canvas').length && [...card.shadowRoot.querySelectorAll('canvas')].reduce((n, c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 40) if (d[i]) n++; return n }, 0)"
+    def evening(when, cond="clear-night", config="{}", seconds=40):
+        page = browser.new_page(viewport={"width": 1280, "height": 1066}); page.on("pageerror", lambda e: errors.append(str(e))); page.clock.install(time=when)
+        page.goto(f"{PAGE}?state={cond}&sun={-20 if cond == 'clear-night' else 30}&visit=60")
+        page.evaluate(f"card.setConfig({{ ...card._config, cleaner: false, flyovers: false, demo: 'off', ...{config} }})")
+        seen = []
+        for _ in range(seconds): page.clock.run_for(1000); seen.append(page.evaluate(ink) > 0)
+        return page, seen
+    for when, config, busy in [(datetime(2026, 12, 31, 20), "{}", True), (datetime(2027, 1, 1, 0, 4), "{}", True), (datetime(2026, 11, 5, 19), "{}", True), (datetime(2026, 7, 4, 22), "{}", False), (datetime(2026, 7, 4, 22), "{ fireworks: ['fourth_of_july'] }", True),
+                               (datetime(2026, 7, 14, 22), "{ fireworks: ['07-14'] }", True), (datetime(2026, 12, 31, 20), "{ fireworks: [] }", False), (datetime(2026, 12, 30, 20), "{}", False), (datetime(2027, 1, 1, 2), "{}", False)]:
+        page, seen = evening(when, config=config); assert any(seen) == busy, f"fireworks at {when} with {config}: {seen}"; page.close()
+    page, seen = evening(datetime(2026, 12, 31, 20), seconds=60); assert not all(seen[10:]), "a display never rests"; page.close()
+    print("ok  fireworks on the right evenings")
+
+    page, seen = evening(datetime(2027, 1, 9, 12), cond="snowy", seconds=25)
+    page.select_option("[name=state]", "partlycloudy"); page.evaluate("card.setConfig({ ...card._config, cleaner: false, flyovers: false })")
+    seen = []
+    for _ in range(30): page.clock.run_for(1000); seen.append(page.evaluate(ink))
+    assert seen[1] > 0 and seen[1] > seen[14] > 0 and seen[-1] == 0, f"the snowman did not melt away: {seen}"; page.close()
+    page, seen = evening(datetime(2027, 1, 9, 12), cond="snowy", config="{ snowman: false }", seconds=25)
+    page.select_option("[name=state]", "partlycloudy"); page.clock.run_for(1500); assert page.evaluate(ink) == 0, "a snowman that was switched off"; page.close()
+    print("ok  the snowman melts when it stops snowing")
+
     # panels along the bottom, and news from home
     page = browser.new_page(viewport={"width": 1280, "height": 1066}); page.on("pageerror", lambda e: errors.append(str(e)))
     page.clock.install(time=datetime(2027, 1, 1, 17, 0)); page.goto(f"{PAGE}?state=cloudy&visit=60")

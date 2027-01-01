@@ -2,18 +2,28 @@
    Live rain, snow and wind over a sky that follows the sun, and a little person who tidies it all up.
    Plain JavaScript with no build step: this file is both the source and what Home Assistant loads. */
 (() => {
-const VERSION='0.9.0';
+const VERSION='0.10.0';
 if(!CanvasRenderingContext2D.prototype.roundRect)CanvasRenderingContext2D.prototype.roundRect=function(x,y,w,h,r){r=Math.min(r,w/2,h/2);this.moveTo(x+r,y);this.arcTo(x+w,y,x+w,y+h,r);this.arcTo(x+w,y+h,x,y+h,r);this.arcTo(x,y+h,x,y,r);this.arcTo(x,y,x+w,y,r);this.closePath()};
 const H=800,F=790,TAU=Math.PI*2,rnd=(a,b)=>a+Math.random()*(b-a),lerp=(a,b,t)=>a+(b-a)*Math.min(1,t),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 /* Home Assistant weather conditions that bring a scene. Windy ones are handled in set(). */
 const SCENES={fog:'fog',rainy:'rain',hail:'rain',lightning:'rain',pouring:'pour','lightning-rainy':'pour',snowy:'snow','snowy-rainy':'sleet'};
 /* Quality steps as [sharpness, amount]; the scene drops a step when frames arrive too slowly. */
 const LEVELS=[[1,1],[.8,.75],[.62,.55],[.5,.4]];
-const CYCLE=['rain','rainbow','sun','snow','fog','polish','storm','wind','stars','blizzard','pour','sleet'];
+const CYCLE=['rain','rainbow','sun','snow','fog','polish','storm','wind','stars','blizzard','thaw','pour','fireworks','sleet'];
 /* What there is to do when it is dry: sunbathe, polish the screen, or look at the stars. */
 const DRY=['sun','polish','stars'];
 /* When rain was last seen, and how long the rainbow after it lasts. Shared, because each opening makes a new scene. */
 const RAIN={seen:0,until:0};
+/* Whether the snowman is standing, and when it last snowed. Shared for the same reason. */
+const MAN={up:false,at:0};
+/* Evenings with fireworks. Other dates can be given as 'MM-DD'. */
+const PARTIES={new_year:'New Year',bonfire_night:'Bonfire Night',fourth_of_july:'4 July'};
+/* 1 on a firework evening, 2 for the first ten minutes of the new year, otherwise 0. */
+function party(d,list){
+  const h=d.getHours(),day=String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'),on=k=>list.includes(k);
+  if(on('new_year')){if(day==='12-31'&&h>=18)return 1;if(day==='01-01'&&h<1)return d.getMinutes()<10?2:1}
+  return h>=17&&(on('bonfire_night')&&day==='11-05'||on('fourth_of_july')&&day==='07-04'||on(day))?1:0;
+}
 
 /* ---------- sprites ---------- */
 const cv=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
@@ -24,10 +34,11 @@ const leafS=['#d9541e','#e8932a','#b8321f','#f0b93a','#8a5a2b'].map((c,i)=>{cons
   g.fill();g.strokeStyle='rgba(60,25,0,.45)';g.lineWidth=2.2;g.beginPath();g.moveTo(0,-18);g.lineTo(0,31);g.moveTo(0,2);g.lineTo(9,-7);g.moveTo(0,2);g.lineTo(-9,-7);g.moveTo(0,13);g.lineTo(9,5);g.moveTo(0,13);g.lineTo(-9,5);g.stroke();return s});
 
 const flakeS=cv(16,16);{const g=flakeS.getContext('2d');g.fillStyle='#fff';g.beginPath();g.arc(8,8,7.5,0,TAU);g.fill()}
+const puffS=cv(64,64);{const g=puffS.getContext('2d'),q=g.createRadialGradient(32,32,2,32,32,31);q.addColorStop(0,'rgba(255,255,255,.75)');q.addColorStop(.5,'rgba(255,255,255,.3)');q.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=q;g.fillRect(0,0,64,64)}
 /* ================= the cleaners =================
    Each one is drawn in code around the same skeleton, so they all do the same three jobs with the same tools. */
-const NAMES={person:'Little person',robot:'Robot',penguin:'Penguin',fox:'Fox',bear:'Bear',cat:'Cat',dog:'Dog',santa:'Santa',bunny:'Easter Bunny',ghost:'Ghost'};
-const EVERYDAY=['person','robot','penguin','fox','bear','cat','dog'];
+const NAMES={person:'Little person',robot:'Robot',penguin:'Penguin',fox:'Fox',bear:'Bear',cat:'Cat',dog:'Dog',dragon:'Dragon',santa:'Santa',bunny:'Easter Bunny',ghost:'Ghost'};
+const EVERYDAY=['person','robot','penguin','fox','bear','cat','dog','dragon'];
 /* Colours as #rrggbb or [r,g,b], which is what Home Assistant's colour picker gives. */
 const colour=(c,other)=>Array.isArray(c)&&c.length===3?'#'+c.map(n=>clamp(Math.round(n),0,255).toString(16).padStart(2,'0')).join(''):/^#[0-9a-f]{6}$/i.test(c||'')?c:other;
 const shade=(c,f)=>'#'+[1,3,5].map(i=>clamp(Math.round(parseInt(c.substr(i,2),16)*f),0,255).toString(16).padStart(2,'0')).join('');
@@ -35,8 +46,9 @@ const COATS={ /* raincoat, winter coat, jumper */
   person:{wet:'#ffc61a',snow:'#d63d3d',wind:'#2c8f94'},fox:{wet:'#ffc61a',snow:'#2f7fb8',wind:'#3f8f5a'},bear:{wet:'#ffc61a',snow:'#3f8f5a',wind:'#c8453d'},
   penguin:{wet:'#ffc61a',snow:'#d63d3d',wind:'#ef8f3a'},bunny:{wet:'#ff9ec4',snow:'#8fb8f0',wind:'#b79cf0'},santa:{wet:'#d42a2a',snow:'#d42a2a',wind:'#d42a2a'},
   cat:{wet:'#ffc61a',snow:'#7a5cc4',wind:'#3a7fc2'},dog:{wet:'#ffc61a',snow:'#2f7fb8',wind:'#d6503f'},
+  dragon:{wet:'#ffc61a',snow:'#e0743c',wind:'#7a55b8'},
   robot:{wet:'#9fb2c4',snow:'#9fb2c4',wind:'#9fb2c4'},ghost:{wet:'#f6f8ff',snow:'#f6f8ff',wind:'#f6f8ff'}};
-const FUR={fox:'#e8742a',bear:'#8a5a34',penguin:'#27303f',bunny:'#fbf7f2',cat:'#8d95a6',dog:'#dfae6c'};
+const FUR={fox:'#e8742a',bear:'#8a5a34',penguin:'#27303f',bunny:'#fbf7f2',cat:'#8d95a6',dog:'#dfae6c',dragon:'#5bb573'};
 
 /* Which seasonal guest is about on a given day, if any. */
 function guest(day){
@@ -72,9 +84,21 @@ function cleaner(g,P,T,o){
   if(sit){g.translate(0,-52+sit*20);g.rotate(-.62*sit);g.translate(0,52)}
 
   const folded=(x,y,a)=>{g.save();g.translate(x,y);g.rotate(a);line('#a8713f',4,-4,5,72,5);line('#a8713f',4,-4,-6,72,-6);for(let i=0;i<7;i++)box(i%2?'#fff':'#e8453d',2+i*9,-6,9,11,0);g.restore()};
+  /* A dragon's breath, from its mouth to a point. */
+  const breath=(x,y,w,a=1)=>{const mx=47,my=hy+13,f=Math.sin(T*23)*.06+Math.sin(T*37)*.05,dx=x-mx,dy=y-my,L=Math.hypot(dx,dy)||1,nx=-dy/L,ny=dx/L;
+    for(const[k,l,c0,c1]of[[1,1,'255,138,46','255,96,32'],[.62,.8,'255,196,70','255,150,40'],[.3,.55,'255,250,205','255,214,90']]){const e=l*(1+f),q=w*k*(1+f),ex=mx+dx*e,ey=my+dy*e,t=g.createLinearGradient(mx,my,ex+dx*.12,ey+dy*.12);t.addColorStop(0,`rgba(${c0},${.95*a})`);t.addColorStop(.55,`rgba(${c1},${.6*a})`);t.addColorStop(1,`rgba(${c1},0)`);
+      g.fillStyle=t;g.beginPath();g.moveTo(mx,my);g.quadraticCurveTo(mx+dx*.5+nx*q*.75,my+dy*.5+ny*q*.75,ex+nx*q,ey+ny*q);g.quadraticCurveTo(ex+dx*.2,ey+dy*.2,ex-nx*q,ey-ny*q);g.quadraticCurveTo(mx+dx*.5-nx*q*.75,my+dy*.5-ny*q*.75,mx,my);g.fill()}};
+  const steam=(x,y)=>{for(let i=0;i<6;i++){const t=(T*.8+i/6)%1,q=22+t*26;g.globalAlpha=.75*Math.sin(t*Math.PI);g.drawImage(puffS,x+Math.sin(i*2.4+t*3)*20-q,y-t*95-q,q*2,q*2)}g.globalAlpha=1};
   /* hands and tool */
   let h1,h2,tool;
-  if(P.k==='wet'){const bx=(P.bx-P.x)/S,by=(P.by-F+J)/S+bob,ax=24,ay=-78,q=Math.hypot(bx-ax,by-ay)||1,ux=(bx-ax)/q,uy=(by-ay)/q;h1=[ax-ux*3,ay-uy*3];h2=[ax+ux*20,ay+uy*20];
+  if(is('dragon')&&/^(wet|snow|wind|stars)$/.test(P.k)){
+    const a=Math.sin(p)*14*mv;h1=[-14-a,-60];h2=[19+a,-61];tool=()=>{};
+    if(P.k==='wet'){const bx=(P.bx-P.x)/S,by=(P.by-F+J)/S+bob;tool=()=>{if(P.mode==='job'){breath(bx,by,56);steam(bx,by)}}}
+    else if(P.k==='snow')tool=()=>{if(P.mode!=='wave'){breath(150,-14+bob,46);steam(150,-20+bob)}};
+    else if(P.k==='stars'){const u=P.op,hot=P.mode==='rest'||P.mode==='rise'?Math.min(1,P.mode==='rise'?1:P.t/5):P.mode==='job'||P.mode==='open'?0:1,mix=(a,b)=>Math.round(a+(b-a)*hot);h2=[lerp(20,36,u),lerp(-62,-92,u)];
+      tool=()=>{const x=lerp(40,98,u),y=lerp(-28,-124,u);if(P.mode==='rest'&&P.t%1.7<1.15)breath(x-4,y,13,.9);line('#8a5a34',4,h2[0]-8,h2[1]+6,x,y);g.save();g.translate(x,y);g.rotate(-.5);box(`rgb(${mix(255,176)},${mix(253,110)},${mix(246,58)})`,-9,-9,20,17,6);box('rgba(255,255,255,.35)',-6,-7,12,4,2);g.restore();if(P.mode==='rest')steam(x+6,y-12)}}
+  }
+  else if(P.k==='wet'){const bx=(P.bx-P.x)/S,by=(P.by-F+J)/S+bob,ax=24,ay=-78,q=Math.hypot(bx-ax,by-ay)||1,ux=(bx-ax)/q,uy=(by-ay)/q;h1=[ax-ux*3,ay-uy*3];h2=[ax+ux*20,ay+uy*20];
     tool=()=>{line('#8b97a6',6,ax-ux*24,ay-uy*24,bx,by);line('#dfe6ee',3,ax-ux*24,ay-uy*24,bx,by);box('#e8eef4',bx-96,by-7,192,10,4);g.fillStyle='#1d2733';g.fillRect(bx-96,by+3,192,5);dot('#d8352a',bx,by-3,9)}}
   else if(is('dog')&&(P.k==='snow'||P.k==='wind')){const a=T*(P.k==='snow'?17:13),on=mv;h1=[lerp(-8,28+Math.cos(a)*16,on),lerp(-60,-58+Math.sin(a)*12,on)];h2=[lerp(20,34-Math.cos(a)*16,on),lerp(-60,-58-Math.sin(a)*12,on)];tool=()=>{}}
   else if(P.k==='nap'){const a=Math.sin(p)*16*mv;h1=[-12-a,-60];h2=[16+a,-60];tool=()=>{}}
@@ -98,6 +122,11 @@ function cleaner(g,P,T,o){
   if(is('fox')){const s=Math.sin(T*3.2)*7;g.fillStyle=fur;g.beginPath();g.moveTo(-14,-56);g.bezierCurveTo(-46,-44,-74,-66+s,-60,-104+s);g.bezierCurveTo(-50,-84+s,-34,-80,-14,-72);g.fill();g.fillStyle='#fff';g.beginPath();g.moveTo(-67,-80+s);g.quadraticCurveTo(-68,-94+s,-60,-104+s);g.quadraticCurveTo(-55,-93+s,-49,-87+s);g.closePath();g.fill()}
   if(is('cat')){const s=Math.sin(T*2.1)*8;g.strokeStyle=fur;g.lineWidth=11;g.beginPath();g.moveTo(-18,-56);g.bezierCurveTo(-58,-46,-66,-86,-46+s*.5,-104+s*.3);g.quadraticCurveTo(-36+s,-118,-50+s,-128);g.stroke();line('#6d7486',11,-49+s*.9,-126,-50+s,-128)}
   if(is('dog')){const a=Math.sin(T*(P.wave>.3||mv?14:7))*.35;g.save();g.translate(-22,-62);g.rotate(a);g.fillStyle=fur;g.beginPath();g.moveTo(2,8);g.quadraticCurveTo(-30,2,-34,-32);g.quadraticCurveTo(-14,-22,4,-8);g.fill();dot('#fff',-30,-26,5,8,-.3);g.restore()}
+  if(is('dragon')){
+    const s=Math.sin(T*2.6)*7,d=shade(fur,.78),fl=Math.sin(T*(P.k==='wind'&&P.mode==='job'?17:3))*(P.k==='wind'&&P.mode==='job'?.5:.1);
+    g.fillStyle=fur;g.beginPath();g.moveTo(-10,-46);g.bezierCurveTo(-44,-30,-78,-40+s,-84,-74+s);g.bezierCurveTo(-66,-58+s,-40,-62,-12,-72);g.fill();shape('#f2b544',-84,-70+s,-98,-84+s,-78,-94+s);
+    for(const[x,y]of[[-36,-56],[-54,-57],[-69,-64]])shape('#f2b544',x-5,y+s*(-x/90)+2,x-3,y-13+s*(-x/90),x+6,y+s*(-x/90));
+    g.save();g.translate(-16,-96);g.rotate(-.25+fl);g.fillStyle=d;g.beginPath();g.moveTo(0,0);g.quadraticCurveTo(-22,-44,-62,-52);g.quadraticCurveTo(-58,-34,-64,-20);g.quadraticCurveTo(-46,-20,-44,-4);g.quadraticCurveTo(-28,-10,-2,16);g.fill();line(shade(fur,.62),3,-2,2,-60,-50);line(shade(fur,.62),2.4,-4,4,-62,-21);g.restore()}
   if(is('bunny'))dot('#fff',-26,-58,10);if(is('bear'))dot(fur,-25,-58,7);
   const arm=is('robot')?'#7f93a8':is('penguin')&&wd?fur:coat;
   limb(shade(arm,.78),13,-9,-98,h1[0],h1[1],P.wave>.3?31:26,1);dot(hand,h1[0],h1[1],8);
@@ -148,6 +177,15 @@ function cleaner(g,P,T,o){
     shape('#ee8aa0',11,hy+5.5,17,hy+5.5,14,hy+8.5);curve('#5a4a50',2.2,10,hy+10,4.6,.2,2.7);curve('#5a4a50',2.2,18.5,hy+10,4.6,.4,2.9);
     for(const y of[7,12]){line('#dfe3ec',1.6,27,hy+y,45,hy+y*1.6-9);line('#dfe3ec',1.6,-2,hy+y,-20,hy+y*1.5-6)}
     hat(-6,34);if(w||sn)ears(-16,1);
+  }else if(is('dragon')){
+    const horn='#f7e7bf',sp='#f2b544',f=shade(fur,.86);
+    if(!w&&!sn)for(const[x,y]of[[-28,-4],[-25,-18],[-14,-28]])shape(sp,x+4,hy+y-6,x-11,hy+y-9,x+2,hy+y+7);
+    if(!w&&!sn)for(const[x,t]of[[-4,-9],[14,-4]]){g.fillStyle=horn;g.beginPath();g.moveTo(x-6,hy-20);g.quadraticCurveTo(x-6,hy-38,x+t-4,hy-46);g.quadraticCurveTo(x+7,hy-38,x+7,hy-21);g.fill()}
+    dot(fur,0,hy,29,27);g.fillStyle=fur;g.beginPath();g.roundRect(4,hy-3,46,26,13);g.fill();g.fillStyle='#e9f3c6';g.beginPath();g.roundRect(8,hy+11,40,13,7);g.fill();
+    dot(f,42,hy+2,7,5);dot('#22372a',43,hy+2,2.4,1.9);line('#2c4a35',2.4,16,hy+13,30,hy+15,44,hy+12);blush('rgba(255,150,120,.4)');
+    for(const x of[1,19]){dot('#fff',x,hy-9,8,shut?1:8.6);if(!shut){dot('#22301f',x+2,hy-8,4,5.2);dot('#fff',x+3.4,hy-10.4,1.5)}else line('#2c4a35',2.4,x-7,hy-8,x+7,hy-8)}look=[1,19,hy-8];
+    hat(-9,35);
+    if(w||sn)for(const[x,t]of[[-12,-6],[15,5]]){g.fillStyle=horn;g.beginPath();g.moveTo(x-5,hy-33);g.quadraticCurveTo(x+t-4,hy-46,x+t,hy-52);g.quadraticCurveTo(x+8,hy-44,x+6,hy-34);g.fill()}
   }else if(is('dog')){
     const ed='#8a5230',sw=Math.sin(T*(mv?8:2.5))*(mv?.16:.05);
     dot(fur,1,hy,30,27);dot(ed,20,hy-5,10,11,.1);dot('#fff8ea',15,hy+10,19,13);dot('#2a1c14',24,hy+3,6.6,5);dot('#6d5a50',25,hy+1.5,2,1.2);eyes(2,20,hy-6);
@@ -184,7 +222,7 @@ function cleaner(g,P,T,o){
 }
 /* ---------- reacting to the home ----------
    Jobs started by something in Home Assistant. `to` is how far across they stop, `show` how long they stay. */
-const ACT={bins:{to:.5,show:3.4},laundry:{to:.42,show:4},parcel:{to:.42,show:4},welcome:{to:.42},dance:{to:.45,show:7},sign:{to:.42,show:5}};
+const ACT={bins:{to:.5,show:3.4},laundry:{to:.42,show:4},parcel:{to:.42,show:4},welcome:{to:.42},dance:{to:.45,show:7},sign:{to:.42,show:5},sparkler:{to:.4,show:9}};
 const BIN={green:'#3f8f4a',brown:'#7a4e2c',blue:'#2f6db5',black:'#3a404b',grey:'#7b8490',red:'#c23b35',purple:'#7a4fb0',yellow:'#e0b32c'};
 /* Hands and whatever is in them. */
 function carry(g,P,T,d){
@@ -194,8 +232,30 @@ function carry(g,P,T,d){
     [['#e8453d',20,-82,13,9],['#ffd35a',38,-86,14,11],['#5aa9e6',56,-82,13,9],['#fff',30,-78,12,8],['#8fd19e',50,-77,13,8]].forEach(([c,x,y,a,b])=>dot(c,x,y,a,b,.2));line('#5aa9e6',8,66,-78,73,-66+Math.sin(P.ph*2)*3);
     g.fillStyle='#f3f6fa';g.beginPath();g.moveTo(6,-77);g.lineTo(72,-77);g.lineTo(65,-43);g.lineTo(13,-43);g.closePath();g.fill();for(const y of[-67,-56])for(let x=17;x<62;x+=11)box('#b9c6d6',x,y,6,5,2);box('#dce4ee',3,-80,72,7,3)}];
   if(P.k==='parcel')return[[20,-46],[58,-48],()=>{box('#c8955a',14,-98,56,54,3);g.fillStyle='#b17f46';g.fillRect(14,-98,56,6);box('#ead9b0',36,-98,12,54,0);box('#fff',52,-64,14,12,1);line('#8d8d8d',1.6,54,-60,63,-60);line('#8d8d8d',1.6,54,-56,60,-56)}];
+  if(P.k==='sparkler'){const on=P.mode==='show'||P.mode==='wave'?1:0,x=lerp(44,52+Math.cos(T*4)*22,on),y=lerp(-110,-142+Math.sin(T*8)*13,on);return[[-16,-62],[x-14,y+22],()=>{line('#8d8d99',3,x-16,y+26,x,y);sparkle(g,x,y,T)}]}
   if(P.k==='dance'){const on=P.mode==='show'?1:0,a=T*8;return[[lerp(-14,-34+Math.cos(a)*8,on),lerp(-62,-122+Math.sin(a)*22,on)],[lerp(24,46-Math.cos(a)*8,on),lerp(-64,-122-Math.sin(a)*22,on)],()=>{}]}
   return[[32,-74],[37,-96],()=>{line('#9a6a3c',7,35,-58,35,-212);board(g,P.act&&P.act.text||'',35,-206)}];
+}
+/* The fizzing end of a sparkler. */
+function sparkle(g,x,y,T){
+  const q=g.createRadialGradient(x,y,0,x,y,46);q.addColorStop(0,'rgba(255,240,190,.75)');q.addColorStop(1,'rgba(255,200,90,0)');g.fillStyle=q;g.beginPath();g.arc(x,y,46,0,TAU);g.fill();g.lineWidth=2;g.lineCap='round';
+  for(let i=0;i<16;i++){const k=Math.sin(i*91.7+Math.floor(T*14+i*.37)*37.1)*.5+.5,a=i/16*TAU+k,l=12+k*25;g.strokeStyle=i%3?'#ffe9a8':'#fff';g.beginPath();g.moveTo(x+Math.cos(a)*5,y+Math.sin(a)*5);g.lineTo(x+Math.cos(a)*l,y+Math.sin(a)*l);g.stroke()}
+}
+/* The snowman. m goes from 0, standing, to 1, a puddle with his hat on top. */
+function snowman(g,m,T,a){
+  const el=(c,x,y,q,z,t)=>{g.fillStyle=c;g.beginPath();g.ellipse(x,y,q,z,t||0,0,TAU);g.fill()},ln=(c,w,...q)=>{g.strokeStyle=c;g.lineWidth=w;g.beginPath();g.moveTo(q[0],q[1]);for(let i=2;i<q.length;i+=2)g.lineTo(q[i],q[i+1]);g.stroke()};
+  const e=m*m*(3-2*m),k=1-e*.97,wide=1+e*.55,drip=m>0&&m<.95,ball=(y,q)=>{const z=q*k,c=-y*k;el('#dfeaf6',0,c,q*wide*(1-e*.25),z);el('#fff',-q*.07,c-z*.06,q*wide*.93*(1-e*.25),z*.92)};
+  g.save();g.lineCap=g.lineJoin='round';if(m>0)el(`rgba(190,222,248,${.75*Math.min(1,m*2)})`,0,2,62+e*78,6+e*9);
+  const arm=(x,y,t)=>{g.save();g.translate(x,-y*k);g.rotate(t*(1-e)+(x<0?-.5:.5)*e);g.globalAlpha*=1-Math.max(0,e-.7)*3.3;const d=x<0?-1:1;ln('#6b4a2c',5,0,0,d*52,-8);ln('#6b4a2c',3.5,d*36,-5,d*48,-24);ln('#6b4a2c',3.5,d*40,-6,d*54,6);g.restore()};
+  ball(52,56);arm(-34,112,.35+Math.sin(T*1.6)*.05);arm(34,112,-.35-(a||0)*(.65+Math.sin(T*9)*.25));ball(122,41);
+  for(const y of[106,122,138])el('#2b2f3a',6,-y*k+e*3,3.8,3.8*Math.max(.4,k));
+  ball(178,31);
+  if(e<.9){const y=-178*k;for(const x of[-5,15])el('#1f2430',x,y-7*k,3.7,Math.max(1.4,4.3*k));for(let i=0;i<5;i++)el('#1f2430',-5+i*5.2,y+(13-Math.abs(i-2)*1.7)*k,1.7,1.7)}
+  g.save();g.translate(lerp(6,58,e),lerp(-177,-7,e));g.rotate(e*.2);g.fillStyle='#f08a2c';g.beginPath();g.moveTo(0,-5.5);g.lineTo(33,2);g.lineTo(0,5.5);g.fill();g.restore();
+  const sy=lerp(-152,-9,e);g.save();g.translate(0,sy);g.fillStyle='#d8453a';g.beginPath();g.roundRect(-29-e*16,-6*Math.max(.5,k),58+e*32,13*Math.max(.55,k),6);g.fill();ln('#d8453a',11,-18,4,-28-e*18,lerp(32,6,e)+Math.sin(T*3)*2);g.restore();
+  g.save();g.translate(lerp(3,-8,e),lerp(-203,-6,e));g.rotate(lerp(-.08,-.2,e));g.fillStyle='#262b38';g.beginPath();g.roundRect(-34,-5,68,9,4);g.fill();g.beginPath();g.roundRect(-22,-44,44,42,5);g.fill();g.fillStyle='#d8453a';g.fillRect(-22,-15,44,9);g.restore();
+  if(drip)for(let i=0;i<4;i++){const t=(T*.8+i*.27)%1;el(`rgba(150,200,240,${.8*(1-t)})`,[-34,-12,20,38][i]*wide*.8,lerp(-110*k,0,t*t),3,4.6)}
+  g.restore();
 }
 /* Splits words over at most three lines. */
 function lines(text,most=20){const n=String(text).trim().length;if(n>most)most=Math.max(10,Math.min(most,Math.ceil(n/Math.ceil(n/most)*1.2)));const out=[''];for(const w of String(text).trim().split(/\s+/)){const l=out[out.length-1];if(l&&(l+' '+w).length>most&&out.length<3)out.push(w);else out[out.length-1]=l?l+' '+w:w}return out.map(l=>l.length>most+8?l.slice(0,most+6)+'…':l)}
@@ -339,22 +399,26 @@ function jag(x,y,to){
      dry       let someone drop by when there is nothing to clean (true)
      flyovers  birds, aeroplanes, rainbows and other things in the sky (true)
      lightning bolts and a soft glow in thunderstorms (true)
-     demo      false, 'cycle', or a fixed 'rain' | 'pour' | 'storm' | 'snow' | 'blizzard' | 'sleet' | 'fog' | 'wind' | 'rainbow' | 'sun' | 'polish' | 'stars'
+     snowman   let him stand about while it snows, and melt afterwards (true)
+     fireworks evenings to have them: names from PARTIES or dates as 'MM-DD'
+     demo      false, 'cycle', or a fixed 'rain' | 'pour' | 'storm' | 'snow' | 'blizzard' | 'sleet' | 'fog' | 'wind' | 'rainbow' | 'sun' | 'polish' | 'stars' | 'thaw' | 'fireworks'
      reactions the news to bring from home, as in the card's settings. Needs home() called as things change
      fps       show the measured speed (false) */
 function create(options){
-const o=Object.assign({cleaner:true,dry:true,character:'person',random_from:EVERYDAY,seasonal:true,visits:[5,10],intensity:1,wind:null,flyovers:true,lightning:true,demo:false,fps:false,reactions:[]},options),DEMO=!!o.demo;
+const o=Object.assign({cleaner:true,dry:true,character:'person',random_from:EVERYDAY,seasonal:true,visits:[5,10],intensity:1,wind:null,flyovers:true,lightning:true,snowman:true,fireworks:['new_year','bonfire_night'],demo:false,fps:false,reactions:[]},options),DEMO=!!o.demo;
 /* Someone turns up soon after the scene opens, because it may not stay open for long. */
-const soon=()=>DEMO?6:Math.min(rnd(15,30),o.visits[0]*60);
+const soon=()=>DEMO?o.snowman&&/^(snow|blizzard|thaw)$/.test(o.demo)?11:6:Math.min(rnd(15,30),o.visits[0]*60);
 const later=()=>DEMO?14:rnd(o.visits[0],o.visits[1])*60;
 const still=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches);
-let W=1280,scene='none',gust=false,mph=0,T=0,since=0,calm=0,next=soon(),due=0,turn=Math.random()*2|0,level=0,host=null,raf=0,last=0,slow=0,fps=0,demoI=-1,demoT=99,seen=true,sky='',night=false,task='',wait=0,shine=[],meteor=null,storm=false,bolt=null,nextBolt=3,fly=null,flown=Math.random()*20|0,shown='',bowTimer=0,dueFly=0,nextFly=DEMO?1.5:rnd(4,10),dusky=false,acts=[],rota=2*(Math.random()*3|0),house=null,before=null,began;
+let W=1280,scene='none',gust=false,mph=0,T=0,since=0,calm=0,next=soon(),due=0,turn=Math.random()*2|0,level=0,host=null,raf=0,last=0,slow=0,fps=0,demoI=-1,demoT=99,seen=true,sky='',night=false,task='',wait=0,shine=[],meteor=null,storm=false,bolt=null,nextBolt=3,fly=null,flown=Math.random()*20|0,shown='',bowTimer=0,dueFly=0,nextFly=DEMO?1.5:rnd(4,10),dusky=false,acts=[],rota=2*(Math.random()*3|0),house=null,before=null,began,man=null,manT=DEMO?2.5:rnd(8,14),rockets=[],bursts=[],showT=0,dueShow=0,nextRocket=0;
 const back=cv(8,8),front=cv(8,8),B=back.getContext('2d'),C=front.getContext('2d'),mist=cv(320,200),M=mist.getContext('2d');
 back.style.cssText=front.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
 const bow=cv(8,8);bow.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:0;transition:opacity 5s';
+/* Fireworks need a dark, dry evening. */
+const party_=()=>still||!o.fireworks.length||!night||scene!=='none'||gust?0:DEMO?+(shown==='fireworks'):sky?party(new Date(),o.fireworks):0;
 const wet=()=>scene==='rain'||scene==='pour',sleet=()=>scene==='sleet',snowy=()=>scene==='snow'||sleet(),windy=()=>gust&&!snowy(),blizzard=()=>scene==='snow'&&gust,
   /* Birds keep to calm daylight; aeroplanes go up in any dry weather they can be seen in. */
-  open=()=>o.flyovers&&!still&&scene==='none'&&(DEMO?!!task:!!sky&&!/exceptional/.test(sky)),amount=()=>LEVELS[level][1]*o.intensity;
+  open=()=>o.flyovers&&!still&&scene==='none'&&!party_()&&(DEMO?!!task:!!sky&&!/exceptional/.test(sky)),amount=()=>LEVELS[level][1]*o.intensity;
 
 /* ---------- weather state ---------- */
 let streaks=[],drops=[],flakes=[],snowH=[],snowT=[],air=[],ground=[],bits=[],puffs=[],N=129;
@@ -379,7 +443,7 @@ function reset(){
 /* ---------- the cleaner ---------- */
 const P={on:false,who:'person',k:'',x:0,ph:0,t:0,mode:'',bx:0,by:0,py:0,a:1,lean:0,wave:0,load:0,sit:0,op:0,rub:0,hop:0,jump:0,hail:0,up:0,say:0,act:null,wear:''};
 /* The job for a dry spell. */
-const spare=()=>task||(night?(/clear|partly/.test(sky)?'stars':'polish'):sky==='sunny'?(turn%3===2?'polish':'sun'):sky==='partlycloudy'&&turn%2?'sun':'polish');
+const spare=()=>task||(night?party_()?'sparkler':(/clear|partly/.test(sky)?'stars':'polish'):sky==='sunny'?(turn%3===2?'polish':'sun'):sky==='partlycloudy'&&turn%2?'sun':'polish');
 let was='';
 function pick(jobs){
   const g=o.seasonal&&!DEMO&&guest(new Date()),n=jobs>1?turn+(turn>>1):turn;if(g&&n%2===0)return g; /* with two jobs on, the guest gets a go at both */
@@ -388,9 +452,9 @@ function pick(jobs){
 }
 const fresh=(who,k,more)=>Object.assign(P,{on:true,who:was=who,k,x:-150,t:0,mode:'job',bx:0,by:300,py:300,a:.95,lean:0,wave:0,load:0,sit:0,op:0,rub:0,hop:0,jump:0,hail:0,stop:0,up:0,say:0,act:null,wear:''},more);
 function send(){due=0;if(!o.cleaner||P.on)return;
-  let a=still?null:acts.shift();if(!a&&!still){const c=chores(o.reactions,house);if(c.length&&rota++%2===0)a=c[(rota>>1)%c.length]}
+  let a=still?null:acts.shift();if(!a&&!still){const c=chores(o.reactions,house);if(party_()===2)c.push({do:'sign',text:'Happy New Year!'});if(c.length&&rota++%2===0)a=c[(rota>>1)%c.length]}
   if(a){fresh(pick(1),a.do,{act:a,wear:wet()?'wet':snowy()?'snow':''});return}
-  const jobs=[wet()&&'wet',snowy()&&'snow',scene==='fog'&&'fog',windy()&&'wind'].filter(Boolean);let choices=jobs.length;if(!jobs.length&&o.dry&&(sky||task)){jobs.push(spare());choices=2}if(!jobs.length)return;const who=pick(choices),k=jobs[turn%jobs.length];fresh(who,who==='cat'&&k==='polish'?'nap':k)}
+  const jobs=[wet()&&'wet',snowy()&&'snow',scene==='fog'&&'fog',windy()&&'wind'].filter(Boolean);let choices=jobs.length;if(!jobs.length&&o.dry&&(sky||task)){jobs.push(spare());choices=2}if(!jobs.length)return;const who=pick(choices),k=jobs[turn%jobs.length];fresh(who,who==='cat'&&k==='polish'?'nap':k,k==='sparkler'?{act:{do:k,text:''}}:null)}
 function stepP(dt){
   if(!P.on)return;P.t+=dt;let sp=0;const job=P.mode==='job';
   if(ACT[P.k])sp=react(dt);
@@ -398,6 +462,7 @@ function stepP(dt){
   else if(job){
     if(P.k==='wet'){sp=92;P.py=P.by;const c=(P.t%3.2)/3.2,e=(1-Math.cos(c*TAU))/2;P.by=lerp(30,785,e);P.bx=P.x+150;wipe()}
     if(P.k==='snow'&&P.who==='dog'){sp=150;P.lean=lerp(P.lean,.36,dt*6);if(Math.random()<dt*34)bits.push({x:P.x+20,y:F-34,vx:-rnd(140,430),vy:-rnd(260,560),r:rnd(4,11),l:3});dig()}
+    else if(P.k==='snow'&&P.who==='dragon'){sp=108;P.lean=lerp(P.lean,.06,dt*6);dig()}
     else if(P.k==='snow'){const c=(P.t%1.25)/1.25,into=blizzard()?.17:0;
       if(c<.5){sp=into?160:190;P.a=lerp(P.a,.95,dt*12);P.lean=lerp(P.lean,.16+into,dt*8);P.load=Math.min(1,P.load+dt*2.5)}
       else if(c<.75){P.a=lerp(P.a,-.95,dt*13);P.lean=lerp(P.lean,-.12+into,dt*9);if(P.load&&P.a<-.35){P.load=0;for(let i=0;i<30;i++)bits.push({x:P.x+115,y:F-210+rnd(-18,18),vx:rnd(120,520),vy:rnd(-520,-190),r:rnd(4,12),l:3})}}
@@ -465,13 +530,57 @@ function wipe(){
   M.globalCompositeOperation='destination-out';M.fillStyle='#000';M.fillRect((P.bx-120)/4,a/4,60,(b-a)/4);M.globalCompositeOperation='source-over';
   if(P.by>P.py&&Math.random()<.5)bits.push({x:P.bx+rnd(-115,115),y:P.by+10,vx:0,vy:60,r:rnd(2,4),l:.7,water:1});
 }
-function dig(){const e=P.x+105;for(let i=0;i<N;i++)if(i*DX<e)snowH[i]=Math.min(snowH[i],2+Math.sin(i)*1)}
+function dig(){const e=P.x+(P.who==='dragon'?190:105);for(let i=0;i<N;i++)if(i*DX<e)snowH[i]=Math.min(snowH[i],2+Math.sin(i)*1)}
 function blow(dt){
   const nx=P.x+110,ny=F-85;
   if(P.who!=='dog'&&Math.random()<dt*26)puffs.push({x:nx,y:ny+rnd(-8,8),vx:rnd(650,950),vy:rnd(-90,60),l:.45});
   const kick=l=>{l.b=1;l.vx=rnd(520,950);l.vy=rnd(-420,-60);l.s=rnd(-12,12);l.f=0;l.w=0};
   ground=ground.filter(l=>{if(l.x>P.x-60&&l.x<nx+190&&Math.random()<dt*9||l.x<P.x-60){kick(l);air.push(l);return false}return true});
   air.forEach(l=>{if(!l.b&&l.x<nx+330&&l.x>-20&&Math.random()<dt*4)kick(l)});
+}
+
+/* ---------- the snowman ----------
+   He hops in once it has snowed for a few seconds, adds to the drifts and then stays until it stops. */
+const melting=()=>!DEMO&&o.snowman&&!still&&MAN.up&&!snowy()&&!!sky;
+function stepMan(dt){
+  if(!o.snowman||still)return;const thaw=DEMO&&shown==='thaw',go=m=>{man.mode=m;man.t=0};
+  if(!man){
+    if(thaw){manT-=dt;if(manT<=0)man={mode:'stay',t:0,m:0}}
+    else if(melting())man={mode:'melt',t:0,m:0};
+    else if(scene==='snow'){manT-=dt;if(MAN.up&&!DEMO||manT<=0)man={mode:MAN.up&&!DEMO?'stay':'in',t:0,m:0}}
+    if(!man)return;
+  }
+  man.t+=dt;man.wave=lerp(man.wave||0,man.mode==='snow'||P.on&&Math.abs(P.x-W*.83)<300?1:0,dt*5);if(snowy()&&!DEMO&&man.mode!=='melt'){MAN.up=true;MAN.at=Date.now()}
+  if(man.mode==='in'){if(man.t>3)go('snow')}
+  else if(man.mode==='snow'){const x=W*.83;if(Math.random()<dt*30)bits.push({x:x+rnd(-70,70),y:F-rnd(150,210),vx:rnd(-330,330),vy:rnd(-560,-260),r:rnd(4,10),l:3});
+    for(let i=0;i<N;i++){const d=Math.abs(i*DX-x);if(d<430&&snowH[i]<snowT[i]*1.25)snowH[i]+=dt*16*(1-d/430)}if(man.t>6)go('stay')}
+  else if(man.mode==='stay'){if(thaw?man.t>2:!snowy())go('melt')}
+  else{man.m=Math.min(1,man.t/12);if(man.t>20){man=null;manT=DEMO?3:rnd(8,14);if(!DEMO)MAN.up=false}}
+}
+function drawMan(){
+  const c=man.mode==='in'?Math.min(1,man.t/3):1,hop=man.mode==='in'?Math.abs(Math.sin(c*Math.PI*4))*46*(1-c*.3):0,sq=man.mode==='in'?1-Math.max(0,.12-hop/300):1;
+  C.save();C.globalAlpha=man.mode==='melt'?clamp((20-man.t)/2,0,1):1;C.translate(W*.83+(1-c)*(W*.17+130),F-hop);C.scale(1.12/sq,1.12*sq);snowman(C,man.m,T,man.wave);C.restore();
+}
+
+/* ---------- fireworks ----------
+   Short displays with a rest between, so a tablet can sleep. Bursts are at least most of a second apart, with no full-screen flashes. */
+const INKS=[['#ff6b6b','#ffd35a'],['#6bd5ff','#fff'],['#b6f09c','#ffe27a'],['#ff9ad5','#c79bff'],['#ffd35a','#ff9a4d'],['#8fa8ff','#8ff0e0']];
+const display=()=>{showT=22;dueShow=Date.now()+rnd(70,130)*1000};
+function stepParty(dt){
+  const on=party_();if(on){if(on===2||DEMO)showT=1;else{dueShow=dueShow||Date.now()+rnd(3,8)*1000;if(Date.now()>=dueShow)display()}}else showT=0;
+  if(showT>0){showT-=dt;nextRocket-=dt;if(nextRocket<=0){nextRocket=rnd(.9,on===2?1.7:2.5);const x=rnd(W*.14,W*.86);rockets.push({x,y:F,vx:rnd(-26,26),vy:-rnd(640,800),t:0,to:rnd(110,330)})}}
+  for(const q of rockets){q.t+=dt;q.x+=q.vx*dt;q.y+=q.vy*dt;q.vy+=dt*210;if(q.y<q.to||q.vy>-60){q.gone=1;const k=Math.random(),kind=k<.5?'ball':k<.75?'ring':'willow',n=Math.round((kind==='ring'?44:kind==='willow'?64:96)*Math.max(.5,amount())),tilt=rnd(-.5,.5),z=rnd(190,300)*(kind==='willow'?.85:1);
+    bursts.push({x:q.x,y:q.y,t:0,l:kind==='willow'?2.7:1.9,g:kind==='willow'?62:30,tail:kind==='willow'?.5:.3,c:kind==='willow'?['#ffd98a','#fff1c4']:INKS[Math.random()*INKS.length|0],p:Array.from({length:n},(_,i)=>{const a=i/n*TAU+rnd(-.05,.05),v=z*(kind==='ring'?1:i%3?rnd(.86,1):rnd(.25,.7)),x=Math.cos(a)*v,y=Math.sin(a)*v*(kind==='ring'?.42:1);return kind==='ring'?[x*Math.cos(tilt)-y*Math.sin(tilt),x*Math.sin(tilt)+y*Math.cos(tilt)]:[x,y]})})}}
+  rockets=rockets.filter(q=>!q.gone);for(const b of bursts)b.t+=dt;bursts=bursts.filter(b=>b.t<b.l);
+}
+function drawParty(){
+  B.lineCap='round';for(const q of rockets){const g=B.createLinearGradient(q.x,q.y,q.x-q.vx*.12,q.y+70);g.addColorStop(0,'rgba(255,240,200,.95)');g.addColorStop(1,'rgba(255,180,80,0)');B.strokeStyle=g;B.lineWidth=4;B.beginPath();B.moveTo(q.x,q.y);B.lineTo(q.x-q.vx*.12,q.y+70);B.stroke()}
+  /* Each spark is a soft wide streak, a bright thin one and a hot point at its head. */
+  for(const b of bursts){const u=b.t/b.l,at=t=>1-Math.exp(-1.6*t),back=Math.max(0,b.t-b.tail*(.6+.6*u)),f=at(b.t),e=at(back),d=b.g*b.t*b.t,h=b.g*back*back,fade=Math.min(1,(1-u)*1.8);
+    if(b.t<.5){const g=B.createRadialGradient(b.x,b.y,0,b.x,b.y,210);g.addColorStop(0,`rgba(255,245,215,${.34*(1-b.t/.5)})`);g.addColorStop(1,'rgba(255,245,215,0)');B.fillStyle=g;B.fillRect(b.x-210,b.y-210,420,420)}
+    const lit=i=>u<.6||Math.sin(i*12.9+Math.floor(b.t*12)*4.1)>(u-.6)*3.4-1;
+    for(const j of[0,1]){B.strokeStyle=b.c[j];B.beginPath();for(let i=j;i<b.p.length;i+=2){if(!lit(i))continue;const[x,y]=b.p[i];B.moveTo(b.x+x*e,b.y+y*e+h);B.lineTo(b.x+x*f,b.y+y*f+d)}B.globalAlpha=fade*.28;B.lineWidth=11;B.stroke();B.globalAlpha=fade;B.lineWidth=3.6;B.stroke()}
+    B.fillStyle='#fffdf2';B.globalAlpha=fade*.95;B.beginPath();for(let i=0;i<b.p.length;i++){if(!lit(i))continue;const[x,y]=b.p[i],X=b.x+x*f,Y=b.y+y*f+d;B.moveTo(X+3,Y);B.arc(X,Y,3,0,TAU)}B.fill();B.globalAlpha=1}
 }
 
 /* ---------- things in the sky ---------- */
@@ -550,7 +659,7 @@ function rainbow(){
 
 /* ---------- simulation ---------- */
 function step(dt){
-  T+=dt;calm=Math.max(0,calm-dt);stepSky(dt);if(!P.on){since+=dt;if(since>next||acts.length&&since>1||due&&Date.now()>=due){since=0;send()}}stepP(dt);
+  T+=dt;calm=Math.max(0,calm-dt);stepSky(dt);stepMan(dt);stepParty(dt);if(!P.on){since+=dt;if(since>next||acts.length&&since>1||due&&Date.now()>=due){since=0;send()}}stepP(dt);
   const busy=k=>calm>0||P.on&&P.k===k;
   if(wet()||sleet())for(const s of streaks){s.y+=s.v*dt;s.x-=s.v*dt*.07;if(s.y>H+40){s.y=-70;s.x=rnd(0,W+80)}}
   if(wet()){
@@ -606,6 +715,8 @@ function draw(){
     for(let i=0;i<5;i++){const x=(T*(330+i*40)+i*430)%(W+720)-350,y=130+i*125+Math.sin(T+i)*16;B.beginPath();B.moveTo(x,y);B.bezierCurveTo(x+90,y-26,x+150,y+22,x+250,y);if(i%2)B.arc(x+250,y-17,17,Math.PI/2,-Math.PI*.8,true);B.stroke()}
     air.forEach(l=>{if(!l.b)leaf(B,l)});ground.forEach(l=>leaf(C,l,1))}
   if(meteor){const m=meteor,g=B.createLinearGradient(m.x,m.y,m.x-190,m.y-70);g.addColorStop(0,'rgba(255,255,255,.95)');g.addColorStop(1,'rgba(255,255,255,0)');B.strokeStyle=g;B.lineWidth=4;B.lineCap='round';B.globalAlpha=Math.min(1,m.l*2.5);B.beginPath();B.moveTo(m.x,m.y);B.lineTo(m.x-190,m.y-70);B.stroke();B.globalAlpha=1}
+  if(rockets.length||bursts.length)drawParty();
+  if(man)drawMan();
   if(P.on&&P.k==='fog')lantern();
   if(P.on&&P.k==='sun')beach(C,P.x,P.op);
   if(P.on&&P.k==='bins'){const c=P.act.colour,p=P.mode==='job'?0:P.op;wheelie(C,P.mode==='job'?P.x+92:P.bx,1-p,BIN[c]||colour(c,BIN.green),P.mode==='exit'?clamp((W+150-P.x)/200,0,1):1)}
@@ -629,7 +740,7 @@ function size(){
   for(const g of[B,C]){g.canvas.width=nw*q;g.canvas.height=H*q;g.setTransform(q,0,0,q,0,0)}
   if(nw!==W||snowH.length!==N){W=nw;N=Math.ceil(W/DX)+2;mist.width=Math.ceil(W/4);reset()}
 }
-function idle(){return(scene==='none'||scene==='fog')&&!windy()&&!DEMO&&!P.on&&!acts.length&&!shine.length&&!meteor&&!fly}
+function idle(){return(scene==='none'||scene==='fog')&&!windy()&&!DEMO&&!P.on&&!acts.length&&!man&&!melting()&&!rockets.length&&!bursts.length&&!(showT>0)&&party_()!==2&&!shine.length&&!meteor&&!fly}
 function frame(t){
   if(!host||!host.isConnected||!seen){raf=0;return}
   raf=requestAnimationFrame(frame);
@@ -643,16 +754,17 @@ function frame(t){
   if(idle()){cancelAnimationFrame(raf);raf=0;start();return} /* nothing left to draw: rest until the next visit */
   if(o.fps){C.fillStyle='#000';C.fillRect(W/2-190,6,380,34);C.fillStyle='#fff';C.font='20px sans-serif';C.fillText(`${scene}${gust?' wind':''} ${fps.toFixed(0)}fps level ${level} ${C.canvas.width}x${C.canvas.height} ${host.clientWidth}`,W/2-180,30)}
 }
-const lit=k=>k==='sun'||k==='rainbow';
-const show=k=>{shown=k;task=DRY.includes(k)?k:k==='rainbow'?'polish':'';storm=k==='storm';scene=k==='wind'||task?'none':storm?'pour':k==='blizzard'?'snow':k;gust=k==='wind'||k==='blizzard';mph=gust?40:0;night=k==='stars'||!lit(k)&&dusky;next=6;dueFly=0;nextFly=1.5;reset();rainbow()};
+const lit=k=>k==='sun'||k==='rainbow'||k==='thaw';
+const show=k=>{shown=k;task=DRY.includes(k)?k:k==='rainbow'||k==='thaw'?'polish':k==='fireworks'?'sparkler':'';storm=k==='storm';scene=k==='wind'||task?'none':storm?'pour':k==='blizzard'?'snow':k;gust=k==='wind'||k==='blizzard';mph=gust?40:0;night=k==='stars'||k==='fireworks'||!lit(k)&&dusky;next=k==='snow'||k==='blizzard'||k==='thaw'?11:6;man=null;manT=k==='thaw'?.3:2.5;rockets=[];bursts=[];nextRocket=.4;dueFly=0;nextFly=1.5;reset();rainbow()};
 function start(){if(raf&&!still)return;clearTimeout(wait);cancelAnimationFrame(raf);raf=0;if(host&&still&&!idle()){for(let i=0;i<200;i++){P.on=false;since=0;step(.03)}draw()}
   else if(host&&seen&&(o.demo==='cycle'||!idle())){last=performance.now();raf=requestAnimationFrame(frame)}
   else{wipeAll();if(!host||!seen||still||!idle())return;
     /* Nothing to draw, so sleep until the next visitor or the next thing in the sky. */
     const now=Date.now(),at=[];
     if(o.cleaner&&(o.dry&&sky||scene==='fog'||chores(o.reactions,house).length))at.push(due=due||now+next*1000);
+    if(party_())at.push(dueShow=dueShow||now+rnd(3,8)*1000);
     if(open())at.push(dueFly=dueFly||now+nextFly*1000);
-    if(at.length)wait=setTimeout(()=>{const t=Date.now()+20;if(due&&t>=due){since=0;send()}if(dueFly&&t>=dueFly)launch();start()},Math.max(0,Math.min(...at)-now))}}
+    if(at.length)wait=setTimeout(()=>{const t=Date.now()+20;if(due&&t>=due){since=0;send()}if(dueFly&&t>=dueFly)launch();if(dueShow&&t>=dueShow&&party_())display();start()},Math.max(0,Math.min(...at)-now))}}
 const wipeAll=()=>{for(const g of[B,C]){g.save();g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,g.canvas.width,g.canvas.height);g.restore()}};
 const ro=window.ResizeObserver?new ResizeObserver(()=>host&&size()):null;
 const io=window.IntersectionObserver?new IntersectionObserver(e=>{seen=e[e.length-1].isIntersecting;if(seen)start()}):null;
@@ -662,7 +774,7 @@ const api={
   attach(wrap,info){if(!host){next=P.on?Math.min(3,soon()):soon();P.on=false;P.stop=0;shine=[];meteor=fly=bolt=null;due=since=dueFly=0;nextFly=DEMO?1.5:rnd(4,10)}host=wrap;wrap.insertBefore(back,info);wrap.appendChild(front);for(const x of[ro,io])if(x){x.disconnect();x.observe(wrap)}size();rainbow();start()},
   /* Call whenever the weather entity changes. */
   set(cond,speed,unit,dark){
-    if(DEMO){dusky=!!dark;if(o.demo!=='cycle')night=shown==='stars'||!lit(shown)&&dusky;fog();return}const first=!sky;storm=/lightning/.test(cond||'');sky=/^(unavailable|unknown)?$/.test(cond||'')?'':cond;night=dark===undefined?cond==='clear-night':!!dark;
+    if(DEMO){dusky=!!dark;if(o.demo!=='cycle')night=shown==='stars'||shown==='fireworks'||!lit(shown)&&dusky;fog();return}const first=!sky;storm=/lightning/.test(cond||'');sky=/^(unavailable|unknown)?$/.test(cond||'')?'':cond;night=dark===undefined?cond==='clear-night':!!dark;
     const k={'km/h':.6214,'m/s':2.237,kn:1.151,'ft/s':.6818}[unit]||1,min=o.wind?o.wind*k:20;mph=(parseFloat(speed)||0)*k;
     const s=SCENES[cond]||'none',g=/^windy/.test(cond)||mph>=(gust?min*.85:min);
     /* A rainbow for five minutes when daytime rain gives way to dry weather. */
@@ -690,8 +802,8 @@ const api={
   send(){since=due=0;send();start()},
   stop(){
     /* News cut short, or still waiting, is told again next time. */
-    for(const a of[P.on&&P.mode!=='exit'&&P.act,...acts])if(a){if(a.key)TOLD.delete(a.key);else if(a===P.act)rota--}acts=[];P.act=null;before=null;
-    cancelAnimationFrame(raf);clearTimeout(wait);clearTimeout(bowTimer);bow.remove();raf=0;host=null;fog();for(const x of[ro,io])if(x)x.disconnect()}
+    for(const a of[P.on&&P.mode!=='exit'&&P.act,...acts])if(a){if(a.key)TOLD.delete(a.key);else if(a===P.act&&P.k!=='sparkler')rota--}acts=[];P.act=null;before=null;
+    cancelAnimationFrame(raf);clearTimeout(wait);clearTimeout(bowTimer);bow.remove();raf=0;host=null;man=null;rockets=[];bursts=[];showT=dueShow=0;fog();for(const x of[ro,io])if(x)x.disconnect()}
 };
 return api;
 }
@@ -808,10 +920,10 @@ ha-card{display:block;position:relative;overflow:hidden;height:100%;min-height:v
 [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){.star,.sun,.cloud{animation:none}.cloud{left:var(--rest)}}`;
 
-const DEFAULTS={flyovers:true,lightning:true,sun_entity:'sun.sun',show_clock:true,show_date:true,show_weather:true,cleaner:true,dry:true,character:'person',seasonal:true,visit_min:5,visit_max:10,intensity:1,demo:'off',show_fps:false};
-const DEMOS=['off','cycle','rain','pour','storm','snow','blizzard','sleet','fog','wind','rainbow',...DRY];
+const DEFAULTS={flyovers:true,lightning:true,snowman:true,fireworks:['new_year','bonfire_night'],sun_entity:'sun.sun',show_clock:true,show_date:true,show_weather:true,cleaner:true,dry:true,character:'person',seasonal:true,visit_min:5,visit_max:10,intensity:1,demo:'off',show_fps:false};
+const DEMOS=['off','cycle','rain','pour','storm','snow','blizzard','sleet','fog','wind','rainbow',...DRY,'thaw','fireworks'];
 /* Turns card settings into options for create(). */
-const sceneOptions=c=>{c=Object.assign({},DEFAULTS,c);const lo=Number(c.visit_min)||5;return{cleaner:c.cleaner!==false,dry:c.dry!==false,flyovers:c.flyovers!==false,lightning:c.lightning!==false,character:c.character,random_from:c.random_from,seasonal:c.seasonal!==false,skin:c.skin,hair:c.hair,raincoat:c.raincoat,winter_coat:c.winter_coat,jumper:c.jumper,
+const sceneOptions=c=>{c=Object.assign({},DEFAULTS,c);const lo=Number(c.visit_min)||5;return{cleaner:c.cleaner!==false,dry:c.dry!==false,flyovers:c.flyovers!==false,lightning:c.lightning!==false,snowman:c.snowman!==false,fireworks:[].concat(c.fireworks||[]),character:c.character,random_from:c.random_from,seasonal:c.seasonal!==false,skin:c.skin,hair:c.hair,raincoat:c.raincoat,winter_coat:c.winter_coat,jumper:c.jumper,
   reactions:c.reactions||[],
   visits:[lo,Math.max(lo,Number(c.visit_max)||10)],intensity:clamp(Number(c.intensity)||1,.3,2),wind:c.wind_threshold?Number(c.wind_threshold):null,demo:c.demo!=='off'&&DEMOS.includes(c.demo)?c.demo:false,fps:!!c.show_fps}};
 /* A small picture of a character for the settings form. */
@@ -823,11 +935,12 @@ class WeatherCleanerCard extends HTMLElement{
   static getStubConfig(hass){return{entity:Object.keys(hass.states).find(e=>e.startsWith('weather.'))||'weather.home'}}
   static getConfigForm(){
     const flag=name=>({name,selector:{boolean:{}}}),num=(name,min,max,step,unit)=>({name,selector:{number:{min,max,step,mode:'box',unit_of_measurement:unit}}});
-    const labels={entity:'Weather entity',height:'Height (for example 100vh)',show_clock:'Show clock',show_date:'Show date',show_weather:'Show temperature and condition',cleaner:'Show the cleaner',dry:'Visits on dry days',flyovers:'Things in the sky',lightning:'Lightning flashes',character:'Who comes to clean',random_from:'Random picks from',seasonal:'Seasonal guests',skin:'Skin colour',hair:'Hair colour',raincoat:'Raincoat colour',winter_coat:'Winter coat colour',jumper:'Jumper colour',visit_min:'Shortest time between visits',visit_max:'Longest time between visits',intensity:'Amount of weather',wind_threshold:'Wind speed that brings leaves',demo:'Demo',show_fps:'Show speed (frames per second)'};
+    const labels={entity:'Weather entity',height:'Height (for example 100vh)',show_clock:'Show clock',show_date:'Show date',show_weather:'Show temperature and condition',cleaner:'Show the cleaner',dry:'Visits on dry days',flyovers:'Things in the sky',lightning:'Lightning flashes',snowman:'Snowman when it snows',fireworks:'Fireworks',character:'Who comes to clean',random_from:'Random picks from',seasonal:'Seasonal guests',skin:'Skin colour',hair:'Hair colour',raincoat:'Raincoat colour',winter_coat:'Winter coat colour',jumper:'Jumper colour',visit_min:'Shortest time between visits',visit_max:'Longest time between visits',intensity:'Amount of weather',wind_threshold:'Wind speed that brings leaves',demo:'Demo',show_fps:'Show speed (frames per second)'};
     const names=list=>list.map(value=>({value,label:NAMES[value]||'Random'})),paint=name=>({name,selector:{color_rgb:{}}});
-    const help={seasonal:'Santa in December, the Easter Bunny at Easter and a ghost at Halloween, taking turns with your choice.',random_from:'Leave empty for everyone but the seasonal guests.',wind_threshold:'In the unit your weather entity uses. Leave empty for 20 mph.',demo:'Shows a scene whatever the real weather is.'};
+    const help={fireworks:'On dark, dry evenings. For another date, type the month and day, such as 07-14.',seasonal:'Santa in December, the Easter Bunny at Easter and a ghost at Halloween, taking turns with your choice.',random_from:'Leave empty for everyone but the seasonal guests.',wind_threshold:'In the unit your weather entity uses. Leave empty for 20 mph.',demo:'Shows a scene whatever the real weather is.'};
     return{schema:[{name:'entity',required:true,selector:{entity:{filter:{domain:'weather'}}}},{name:'height',selector:{text:{}}},
-      {type:'grid',name:'',schema:[flag('show_clock'),flag('show_date'),flag('show_weather'),flag('cleaner'),flag('dry'),flag('flyovers'),flag('lightning'),num('visit_min',.25,120,.25,'min'),num('visit_max',.25,240,.25,'min'),num('intensity',.3,2,.1),num('wind_threshold',1,200,1),{name:'demo',selector:{select:{mode:'dropdown',options:DEMOS}}},flag('show_fps')]},
+      {type:'grid',name:'',schema:[flag('show_clock'),flag('show_date'),flag('show_weather'),flag('cleaner'),flag('dry'),flag('flyovers'),flag('lightning'),flag('snowman'),num('visit_min',.25,120,.25,'min'),num('visit_max',.25,240,.25,'min'),num('intensity',.3,2,.1),num('wind_threshold',1,200,1),{name:'demo',selector:{select:{mode:'dropdown',options:DEMOS}}},flag('show_fps')]},
+      {name:'fireworks',selector:{select:{multiple:true,custom_value:true,options:Object.entries(PARTIES).map(([value,label])=>({value,label}))}}},
       {type:'expandable',name:'',title:'Character',schema:[{name:'character',selector:{select:{mode:'box',box_max_columns:3,options:names([...Object.keys(NAMES),'random']).map(x=>({...x,image:{src:picture(x.value)}}))}}},{name:'random_from',selector:{select:{multiple:true,options:names(Object.keys(NAMES))}}},flag('seasonal'),paint('skin'),paint('hair'),paint('raincoat'),paint('winter_coat'),paint('jumper')]}],
       computeLabel:s=>labels[s.name],computeHelper:s=>help[s.name]};
   }
@@ -843,6 +956,7 @@ class WeatherCleanerCard extends HTMLElement{
     for(const k of['skin','hair','raincoat','winter_coat','jumper'])if(c[k]!=null&&!colour(c[k]))throw new Error(`"${k}" must be a colour such as "#ffc61a"`);
     for(const k of['visit_min','visit_max','intensity'])if(!(Number(c[k])>0))throw new Error(`"${k}" must be a number above 0`);
     if(c.wind_threshold!=null&&!(Number(c.wind_threshold)>0))throw new Error('"wind_threshold" must be a number above 0');
+    for(const x of[].concat(c.fireworks||[]))if(!PARTIES[x]&&!/^(0[1-9]|1[0-2])-([0-2]\d|3[01])$/.test(x))throw new Error('"fireworks" must be a list of: '+Object.keys(PARTIES).join(', ')+', or dates such as "07-14"');
     for(const[k,key,list]of[['panels','show',PANELS],['reactions','do',ACTS]]){if(c[k]==null)continue;if(!Array.isArray(c[k]))throw new Error(`"${k}" must be a list`);for(const x of c[k])if(!x||!list[x[key]])throw new Error(`"${key}" in ${k} must be one of: ${Object.keys(list).join(', ')}`)}
     this._config=c;this._build();if(this._hass)this._update(true);
   }
@@ -908,7 +1022,7 @@ class WeatherCleanerCard extends HTMLElement{
     this._sky(this._phase(),st.state);this._scene.set(st.state,a.wind_speed,a.wind_speed_unit,this._phase()==='night');this._tick();
   }
   _sky(phase,cond){
-    const d=this._config.demo;if(d!=='off')cond={cycle:'cloudy',rain:'rainy',pour:'pouring',storm:'lightning-rainy',snow:'snowy',blizzard:'snowy',sleet:'snowy-rainy',fog:'fog',wind:'partlycloudy',rainbow:'partlycloudy',sun:'sunny',polish:'cloudy',stars:'clear-night'}[d];if(d==='sun'||d==='rainbow')phase='day';if(d==='stars')phase='night';
+    const d=this._config.demo;if(d!=='off')cond={cycle:'cloudy',rain:'rainy',pour:'pouring',storm:'lightning-rainy',snow:'snowy',blizzard:'snowy',sleet:'snowy-rainy',fog:'fog',wind:'partlycloudy',rainbow:'partlycloudy',sun:'sunny',polish:'cloudy',stars:'clear-night',thaw:'partlycloudy',fireworks:'clear-night'}[d];if(d==='sun'||d==='rainbow'||d==='thaw')phase='day';if(d==='stars'||d==='fireworks')phase='night';
     const key=phase+cond;if(key===this._key)return;this._key=key;
     const wet=!!SCENES[cond],few=cond==='partlycloudy',cloudy=wet||few||/cloudy|fog|windy|exceptional/.test(cond),out=[];
     this._el.bg.style.background=phase==='day'&&/lightning/.test(cond)?SKY.storm:phase==='day'&&(wet||cond==='cloudy'||cond==='fog')?SKY.grey:SKY[phase];
@@ -1019,7 +1133,7 @@ const CHOICES={
   start_after:['Starts after',[[1,'1 min'],[2,'2 min'],[5,'5 min'],[10,'10 min'],[15,'15 min'],[30,'30 min']]],
   visits:['Someone visits',[[[.75,1.5],'Very often'],[[2,4],'Often'],[[5,10],'Normally'],[[15,30],'Rarely']]],
   intensity:['Amount of weather',[[.5,'Light'],[1,'Normal'],[1.6,'Heavy']]]};
-const SWITCHES={cleaner:'Someone comes to clean',dry:'Visits on dry days too',flyovers:'Things in the sky',lightning:'Lightning flashes',seasonal:'Seasonal guests',show_clock:'Clock',show_date:'Date',show_weather:'Temperature'};
+const SWITCHES={cleaner:'Someone comes to clean',dry:'Visits on dry days too',flyovers:'Things in the sky',lightning:'Lightning flashes',snowman:'Snowman when it snows',seasonal:'Seasonal guests',show_clock:'Clock',show_date:'Date',show_weather:'Temperature'};
 const PAINTS={skin:['Skin','#f7c9a0'],hair:['Hair','#b5531f'],raincoat:['Raincoat','#ffc61a'],winter_coat:['Winter coat','#d63d3d'],jumper:['Jumper','#2c8f94']};
 const SETUP_CSS=`
 ha-card{display:block;padding:16px;color:var(--primary-text-color);container-type:inline-size}
@@ -1093,7 +1207,7 @@ class WeatherCleanerSetup extends HTMLElement{
       <div class="device"><div id="ask"><h3>One more step: turn it on</h3><p>Adding this card doesn’t start the screen saver. Switch it on once on each tablet or computer that should have it.</p><div class="row"><button class="chip go" id="yes">Turn on for this device</button><button class="chip" id="no">Not this device</button></div></div>
         <label class="switch"><span>Screen saver on this device</span><input type="checkbox" id="on"></label><p id="state"></p></div>
       <div class="live"></div>
-      <div class="row gap" role="group" aria-label="Try a scene">${[['rain','Rain'],['storm','Storm'],['snow','Snow'],['blizzard','Blizzard'],['fog','Fog'],['wind','Wind'],['rainbow','Rainbow'],['sun','Sunny'],['polish','Cloudy'],['stars','Clear night'],['off','Real weather']].map(([v,l])=>`<button class="chip" data-scene="${v}">${l}</button>`).join('')}<button class="chip" id="full">Full screen</button></div>
+      <div class="row gap" role="group" aria-label="Try a scene">${[['rain','Rain'],['storm','Storm'],['snow','Snow'],['blizzard','Blizzard'],['fog','Fog'],['wind','Wind'],['rainbow','Rainbow'],['sun','Sunny'],['polish','Cloudy'],['stars','Clear night'],['thaw','Thaw'],['fireworks','Fireworks'],['off','Real weather']].map(([v,l])=>`<button class="chip" data-scene="${v}">${l}</button>`).join('')}<button class="chip" id="full">Full screen</button></div>
       <h3>Change settings for</h3>
       <div class="scope" role="group" aria-label="Which devices"><button class="chip" data-scope="all">All devices</button><button class="chip" data-scope="this">Just this device</button></div>
       <div class="row"><p id="note"></p><button class="chip" id="forget">Go back to shared settings</button></div>
@@ -1103,6 +1217,7 @@ class WeatherCleanerSetup extends HTMLElement{
       <h3>How it behaves</h3>
       ${Object.entries(CHOICES).map(([k,[l,list]])=>`<div class="field"><span>${l}</span><div class="row" role="group" aria-label="${l}">${chips(k,list)}<span data-custom="${k}"></span></div></div>`).join('')}
       ${Object.entries(SWITCHES).map(([k,l])=>`<label class="switch"><span>${l}</span><input type="checkbox" data-flag="${k}"></label>`).join('')}
+      <div class="field"><span>Fireworks</span><div class="row" role="group" aria-label="Fireworks on">${Object.entries(PARTIES).map(([k,l])=>`<button class="chip" data-party="${k}">${l}</button>`).join('')}</div></div>
       <h3>Panels along the bottom</h3><p class="hint">Little boxes of information under the clock. Add up to four.</p>
       <div id="panels"></div><div class="row" role="group" aria-label="Add a panel">${Object.entries(PANELS).map(([k,l])=>`<button class="chip" data-add="panels" data-kind="${k}">+ ${l}</button>`).join('')}</div>
       <h3>Bring news from home</h3><p class="hint">Someone comes on with the news when one of these happens.</p>
@@ -1126,6 +1241,7 @@ class WeatherCleanerSetup extends HTMLElement{
       else if(d.drop)this._edit(b,x=>{const left=ids(x).filter(i=>i!==d.drop);delete x.entity;delete x.entities;if(left.length>1)x.entities=left;else if(left.length)x.entity=left[0];return x});
       else if(d.try){const q=b.closest('.item').dataset,x=v.reactions[q.n],h=this._hass,st=ids(x).map(i=>h&&h.states[i]).find(Boolean);this._live.scrollIntoView({block:'center',behavior:'smooth'});this._live._scene.act(news(x,h||{states:{}},st),true)}
       else if(d.scope){UI.scope=d.scope;this._sync()}
+      else if(d.party){const now=[].concat(v.fireworks||[]);this._change({fireworks:now.includes(d.party)?now.filter(x=>x!==d.party):[...now,d.party]})}
       else if(d.who)this._change({character:d.who},true);
       else if(d.mix){const now=v.random_from&&v.random_from.length?v.random_from:EVERYDAY,next=now.includes(d.mix)?now.filter(n=>n!==d.mix):[...now,d.mix];if(next.length)this._change({random_from:next},true);else this._say('Random needs at least one character.')}
       else if(d.k){const pick=CHOICES[d.k][1][d.i][0];this._change(d.k==='visits'?{visit_min:pick[0],visit_max:pick[1]}:{[d.k]:pick})}
@@ -1190,7 +1306,7 @@ class WeatherCleanerSetup extends HTMLElement{
   _sync(){
     const root=this.shadowRoot,$=i=>root.getElementById(i),v=this._values(),scope=this._scope(),own=Saver.own(),on=Saver.isOn(),mine=Object.keys(own).length,h=this._hass;
     const press=(sel,test)=>root.querySelectorAll(sel).forEach(b=>b.setAttribute('aria-pressed',!!test(b.dataset)));
-    press('[data-scene]',d=>d.scene===UI.scene);press('[data-scope]',d=>d.scope===scope);press('[data-who]',d=>d.who===v.character);
+    press('[data-scene]',d=>d.scene===UI.scene);press('[data-scope]',d=>d.scope===scope);press('[data-party]',d=>[].concat(v.fireworks||[]).includes(d.party));press('[data-who]',d=>d.who===v.character);
     root.querySelector('[data-scope=all]').disabled=!this._admin();
     const mix=v.random_from&&v.random_from.length?v.random_from:EVERYDAY;press('[data-mix]',d=>mix.includes(d.mix));$('mix').hidden=v.character!=='random';
     for(const[k,[,list]]of Object.entries(CHOICES)){
