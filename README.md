@@ -19,7 +19,9 @@ Leave a tablet alone for a few minutes and it fades in over whatever dashboard i
 - **Fog** rolls in, and someone comes looking with a lantern.
 - **Dry days** are for sunbathing in a deckchair, polishing the screen or stargazing. Birds and aeroplanes fly over, with the odd surprise: a hot air balloon, an owl, some bats or, in December, Santa's sleigh. When daytime rain stops, there is a rainbow.
 - **They notice things**: thunder makes them jump, and they wave at passing planes.
-- **Eight cleaners** to choose from, or a random one each visit.
+- **They bring news from home**: someone wheels out the right bin the evening before, carries in the washing when it's finished, or welcomes people back by name.
+- **Panels along the bottom** for who's home, your next event, bin day, what's playing or any sensor. The cat likes to sleep on them.
+- **Ten cleaners** to choose from, or a random one each visit.
 - The sky follows the sun: dawn, day, dusk and night.
 - It eases off by itself on slower tablets, and rests between visits in calm weather.
 
@@ -75,6 +77,26 @@ Everything is on the card, and changes save as you make them. The preview at the
 - **All devices** changes the shared settings. They are saved in the dashboard, so only admins can change them, and every device picks them up the next time its screen saver starts.
 - **Just this device** keeps your choices on the device you are using, on top of the shared settings. Anyone can do this.
 
+### Panels and news from home
+
+Both are further down the card, and each starts with a row of buttons to add one.
+
+- **Panels along the bottom** show who's home, your next calendar event, bin day, what's playing or any sensor. Up to four fit.
+- **Bring news from home** sends someone on when something happens. Choose what sets it off, change the words if you like, and press **Try it** to see it in the preview.
+
+| News | Starts when | What they do |
+| --- | --- | --- |
+| Bin day | Bins are due: from 4pm the day before until noon on the day | Wheels out a bin in the right colour |
+| Washing finished | Your machine's sensor turns on, or says it has finished. For one that is on while washing, enter `off` | Carries in a basket of washing |
+| Parcel delivered | Your sensor turns on, or counts above 0 | Carries in a box |
+| Someone gets home | A person arrives home | Waves, with a welcome sign |
+| Music playing | A player is playing | Dances |
+| Hold up a sign | Anything you choose | Holds up a sign with your words |
+
+Bin day and signs are repeated on every other visit while they last, as is dancing. The rest happen once. News from up to ten minutes before the screen saver starts is still told.
+
+Bin day understands calendars, and sensors holding a date, a number of days or words like "Tomorrow". Add one for each bin and it picks the next.
+
 You only need one of these cards. Delete it and the screen saver switches off everywhere. You can also use Home Assistant's own card editor, or YAML. If your dashboards are in YAML files, change the shared settings there.
 
 ```yaml
@@ -115,13 +137,47 @@ height: 100vh
 
 `100vh` suits kiosk mode, where the Home Assistant header is hidden. With the header showing, use `calc(100vh - 56px)`.
 
+## Panels and news in YAML
+
+These work in the screen saver and in the card.
+
+```yaml
+panels:
+  - show: people
+  - show: event
+    entity: calendar.family
+  - show: bins
+    entities:
+      - sensor.green_bin
+      - sensor.black_bin
+  - show: entity
+    entity: sensor.solar_power
+    title: Solar
+reactions:
+  - do: bins
+    entities:
+      - sensor.green_bin
+      - sensor.black_bin
+  - do: laundry
+    entity: binary_sensor.washing_machine
+    when: "off"
+  - do: sign
+    entity: sensor.freezer_temperature
+    when: "> -10"
+    text: The freezer is warming up
+```
+
+`show` can be `people`, `event`, `bins`, `playing` or `entity`. `do` can be `bins`, `laundry`, `parcel`, `welcome`, `dance` or `sign`. `when` is the state to wait for, or a number to go above or below, and needs quotes around `on` and `off`. In `text`, `{name}` and `{state}` are filled in for you. `colour` sets the bin: `green`, `brown`, `blue`, `black`, `grey`, `red`, `purple` or `yellow`.
+
 ## Scene settings
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `entity` | required | Your weather entity |
 | `height` | fills its space | Any CSS height, such as `100vh` or `400px` |
-| `cards` | none | A list of cards to show in a row along the bottom (YAML only) |
+| `panels` | none | Panels along the bottom, [as above](#panels-and-news-in-yaml) |
+| `reactions` | none | News from home, [as above](#panels-and-news-in-yaml) |
+| `cards` | none | Any Home Assistant cards to show along the bottom (YAML only) |
 | `show_clock` | `true` | Show the time |
 | `show_date` | `true` | Show the date |
 | `show_weather` | `true` | Show the temperature and condition |
@@ -139,11 +195,11 @@ height: 100vh
 
 ### Who comes to clean
 
-![Little person, robot, penguin, fox, bear, Santa, Easter Bunny and ghost](images/characters.png)
+![Little person, robot, penguin, fox, bear, cat, dog, Santa, Easter Bunny and ghost](images/characters.png)
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `character` | `person` | `person`, `robot`, `penguin`, `fox`, `bear`, `santa`, `bunny`, `ghost` or `random` |
+| `character` | `person` | `person`, `robot`, `penguin`, `fox`, `bear`, `cat`, `dog`, `santa`, `bunny`, `ghost` or `random` |
 | `random_from` | the first five | Which characters `random` picks from |
 | `seasonal` | `true` | Seasonal guests take every other visit |
 | `skin`, `hair`, `raincoat`, `winter_coat`, `jumper` | | Colours for the little person, such as `"#ffc61a"` |

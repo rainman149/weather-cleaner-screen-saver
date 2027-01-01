@@ -4,6 +4,7 @@
     python tests/smoke.py [folder for screenshots]
 """
 import pathlib, sys
+from datetime import datetime
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -24,12 +25,12 @@ CASES = [  # name, condition, wind in mph, sun, should anything be painted
 def characters(page):
     page.goto(PAGE + "?state=cloudy")
     names = page.evaluate("Object.keys(WeatherCleaner.names)")
-    assert len(names) == 8, names
+    assert len(names) == 10, names
     # every character in every outfit draws, and no two look the same
     seen = page.evaluate("""() => Object.keys(WeatherCleaner.names).flatMap(n => ['wet', 'snow', 'wind', 'sun', 'polish', 'stars', 'fog'].map(j => {
       const c = document.createElement('canvas'); c.width = 300; c.height = 320; const g = c.getContext('2d');
       g.translate(20, -490); WeatherCleaner.portrait(g, n, j); return c.toDataURL() }))""")
-    assert len(set(seen)) == 56 and min(map(len, seen)) > 5000
+    assert len(set(seen)) == 70 and min(map(len, seen)) > 5000
     for i, name in enumerate(names + ["random"]):
         scene = ["rain", "snow", "wind", "sun", "polish", "stars"][i % 6]
         page.evaluate("([c, d]) => { const x = document.querySelector('weather-cleaner-card'); x.setConfig({entity: 'weather.demo', height: '100%', character: c, demo: d}); x._scene.send() }", [name, scene])
@@ -51,7 +52,7 @@ def characters(page):
     form = page.evaluate("""() => ['weather-cleaner-card', 'weather-cleaner-screensaver'].map(n => { const f = customElements.get(n).getConfigForm();
       const pick = f.schema.flatMap(x => x.schema || [x]).find(x => x.name === 'character').selector.select;
       const flat = f.schema.flatMap(x => x.schema || [x]); return [pick.options.length, pick.options.every(x => x.label && x.image.src.startsWith('data:image/png') && x.image.src.length > 2000), flat.every(x => f.computeLabel(x))] })""")
-    assert form == [[9, True, True], [9, True, True]], form
+    assert form == [[11, True, True], [11, True, True]], form
     print("ok  settings form has pictures and labels")
 
     follow = """async setup => { const hass = {callWS: async m => ({asked: m.url_path, views: [{sections: [{cards: setup ? [{type: 'custom:weather-cleaner-screensaver', entity: 'weather.x', ...setup}] : []}]}]})};
@@ -62,6 +63,40 @@ def characters(page):
     print("ok  other cards can follow the setup card")
 
 def screensaver(browser, errors):
+    # panels along the bottom, and news from home
+    page = browser.new_page(viewport={"width": 1280, "height": 1066}); page.on("pageerror", lambda e: errors.append(str(e)))
+    page.clock.install(time=datetime(2027, 1, 1, 17, 0)); page.goto(f"{PAGE}?state=cloudy&visit=60")
+    page.evaluate("""() => {
+      const st = (id, state, name, a, ago) => [id, { entity_id: id, state, last_changed: new Date(Date.now() - (ago ?? 9e6)).toISOString(), attributes: { friendly_name: name, ...a } }];
+      const all = Object.fromEntries([st('person.sam', 'home', 'Sam Green'), st('person.robin', 'not_home', '<b>Robin'), st('calendar.family', 'off', 'Family', { message: '<img src=x onerror=boom()>', start_time: '2027-01-02 14:30:00' }),
+        st('sensor.green_bin', '1', 'Home Bins Green Days until collection'), st('sensor.brown_bin', '2027-01-02', 'Brown bin'), st('sensor.black_bin', 'in 8 days', 'Black bin'), st('sensor.food', '03/01/2027', 'Food waste collection'),
+        st('binary_sensor.washer', 'on', 'Washer'), st('media_player.tv', 'paused', 'TV'), st('sensor.freezer', '-18', 'Freezer')]);
+      window.news = []; window.home = (id, state) => { if (id) all[id] = { ...all[id], state, last_changed: new Date().toISOString() }; return { ...card.hass, states: { ...card.hass.states, ...all } } };
+      const open = config => { card.setConfig({ ...card._config, demo: 'off', cards: undefined, ...config }); const s = card._scene, a = s.act; s.act = (x, now) => { news.push(x.text); a(x, now) } };
+      window.open9 = open; card.hass = home(); open({});
+    }""")
+    bins = "['sensor.green_bin', 'sensor.brown_bin', 'sensor.black_bin']"
+    page.evaluate(f"open9({{ panels: [{{ show: 'event', entity: 'calendar.family' }}, {{ show: 'people' }}, {{ show: 'bins', entities: {bins} }}, {{ show: 'playing', entity: 'media_player.tv' }}] }})")
+    text = lambda: page.evaluate("[...card.shadowRoot.querySelectorAll('.panel')].map(e => e.textContent)")
+    got = text(); assert len(got) == 3, f"a player that is not playing still has a panel: {got}"
+    assert got[0].endswith("Tomorrow at 14:30") and "<img" in got[0] and not page.evaluate("card.shadowRoot.querySelectorAll('.panel img').length"), got[0]
+    assert "Sam" in got[1] and "Robin" not in got[1] and got[2] == "BinsGreen and brown binsTomorrow", got
+    page.evaluate("card.hass = home('person.robin', 'home')"); assert "<b>Robin" in text()[1], "the panel did not follow a change"
+    page.evaluate("card.hass = home('person.sam', 'not_home'); card.hass = home('person.robin', 'away')"); assert "Nobody home" in text()[1]
+    page.evaluate("open9({ panels: [{ show: 'bins', entity: 'sensor.food' }] })"); assert text() == ["BinsFood waste binSunday"], text()
+    print("ok  panels")
+
+    page.evaluate(f"""open9({{ panels: undefined, reactions: [{{ do: 'laundry', entity: 'binary_sensor.washer', when: 'off' }}, {{ do: 'welcome', entity: 'person.sam' }}, {{ do: 'sign', entity: 'sensor.freezer', when: '> -10', text: '{{name}} is at {{state}}' }}] }})""")
+    for change in ["('person.sam', 'unavailable')", "('person.sam', 'home')", "('binary_sensor.washer', 'unavailable')", "('binary_sensor.washer', 'off')"]: page.evaluate(f"card.hass = home{change}")
+    assert page.evaluate("news") == [], "news after a sensor was only out of reach"
+    for change in ["('binary_sensor.washer', 'on')", "('binary_sensor.washer', 'off')", "('person.sam', 'not_home')", "('person.sam', 'home')", "('sensor.freezer', '-12')", "('sensor.freezer', '-9')", "('sensor.freezer', '-8')"]: page.evaluate(f"card.hass = home{change}")
+    assert page.evaluate("news") == ["The washing is done", "Welcome home, Sam!", "Freezer is at -9"], page.evaluate("news")
+    page.clock.run_for(30000); assert page.evaluate("card.shadowRoot.querySelectorAll('canvas').length") == 2
+    page.evaluate("() => { news.length = 0; const c = card; c.remove(); document.getElementById('stage').append(c); c.hass = home() }"); assert page.evaluate("news") == [], "old news told again"
+    for bad in ["{ panels: 'people' }", "{ panels: [{ show: 'nope' }] }", "{ reactions: [{ do: 'nope' }] }"]:
+        assert page.evaluate(f"() => {{ try {{ open9({bad}); return false }} catch (e) {{ return true }} }}"), f"accepted {bad}"
+    print("ok  news from home")
+
     saver = (ROOT / "demo" / "screensaver.html").as_uri() + "?after=0.05"  # starts after 3 seconds
     context = browser.new_context(viewport={"width": 1280, "height": 800}, has_touch=True)
     page = context.new_page()
