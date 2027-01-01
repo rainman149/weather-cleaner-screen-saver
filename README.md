@@ -258,6 +258,10 @@ There is no build step. `dist/weather-cleaner-screen-saver.js` is the source.
 - Open `demo/index.html` in a browser to try every kind of weather, or `demo/screensaver.html` for the screen saver. Neither needs Home Assistant.
 - Run `python tests/smoke.py` to check them all. The top of that file says what to install.
 
+## Say thanks
+
+This is free and always will be. If it made you smile, you can [buy me a coffee](https://paypal.me/chrishill).
+
 ## Licence
 
 [MIT](LICENSE)
