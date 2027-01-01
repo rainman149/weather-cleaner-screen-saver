@@ -4,13 +4,21 @@ A screen saver for Home Assistant that turns your weather into a live scene, wit
 
 Leave a tablet alone for a few minutes and it fades in over whatever dashboard is open. Tap, and you are back where you were.
 
-![Heavy rain at night being wiped away](images/rain.png)
+[![A dragon drying the rain, a snowman melting, bin day, a sleeping cat and fireworks](images/demo.webp)](images/demo.mp4)
 
-| Snow | Wind |
+*[Watch the full video](images/demo.mp4) (51 seconds, no sound)*
+
+| Rain | Snow |
 | --- | --- |
-| ![Shovelling snow](images/snow.png) | ![Blowing leaves away](images/wind.png) |
+| ![A dragon drying the rain off the screen](images/rain.png) | ![A dog digging through snow towards a snowman](images/snow.png) |
+| **Bin day** | **A nap on your panels** |
+| ![A fox wheeling out the green bin](images/bins.png) | ![A cat asleep on top of a panel](images/cat.png) |
+| **Thunderstorms** | **Wind** |
+| ![A robot jumping at lightning](images/storm.png) | ![A dog chasing leaves](images/wind.png) |
 | **Sunny** | **Clear night** |
-| ![Sunbathing in a deckchair](images/sunny.png) | ![Watching a shooting star](images/night.png) |
+| ![Sunbathing in a deckchair](images/sunny.png) | ![A dragon toasting a marshmallow](images/night.png) |
+| **Thaw** | **New Year** |
+| ![A snowman melting in the sun](images/thaw.png) | ![Fireworks and a sparkler](images/fireworks.png) |
 
 - **Rain** runs down misted glass until someone in a yellow raincoat squeegees it clear.
 - **Snow** builds into drifts until they get shovelled.
@@ -82,6 +90,8 @@ Everything is on the card, and changes save as you make them. The preview at the
 ### Panels and news from home
 
 Both are further down the card, and each starts with a row of buttons to add one.
+
+![Adding panels and news from home](images/settings-news.png)
 
 - **Panels along the bottom** show who's home, your next calendar event, bin day, what's playing or any sensor. Up to four fit.
 - **Bring news from home** sends someone on when something happens. Choose what sets it off, change the words if you like, and press **Try it** to see it in the preview.
